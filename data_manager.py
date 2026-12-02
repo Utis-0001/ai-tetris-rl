@@ -232,10 +232,10 @@ def preview_cleanup(root: Path, *, keep_backups=20, keep_exports=5) -> list[dict
             if directory.is_dir() and not directory.is_symlink():
                 entries = sorted(_walk_files(directory), key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
                 for f in entries[keep_backups:]:
-                    candidates.append({'file': str(f.relative_to(root)), 'bytes': f.stat().st_size, 'reason': 'older backup snapshot'})
+                    candidates.append({'file': f.relative_to(root).as_posix(), 'bytes': f.stat().st_size, 'reason': 'older backup snapshot'})
     exports = sorted(_walk_files(root / 'exports'), key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
     for f in exports[keep_exports:]:
-        candidates.append({'file': str(f.relative_to(root)), 'bytes': f.stat().st_size, 'reason': 'older export; verify independent backup first'})
+        candidates.append({'file': f.relative_to(root).as_posix(), 'bytes': f.stat().st_size, 'reason': 'older export; verify independent backup first'})
     return candidates
 
 
