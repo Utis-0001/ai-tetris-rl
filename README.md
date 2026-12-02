@@ -1,40 +1,110 @@
-# AI Tetris V0.2.1 — Independent Random Pieces
+# AI Tetris V0.3.0 — 遊戲資料管理與安全儲存版
 
-## Windows / VS Code 安裝與執行
-1. VS Code：https://code.visualstudio.com/download （一般 Intel/AMD Windows 電腦選 User Installer x64）。Python：https://www.python.org/downloads/windows/ 。已安裝的 Python 3.14 可沿用。
-2. VS Code Extensions（Ctrl+Shift+X）安裝 Microsoft Python（ms-python.python）。
-3. 將 ZIP 解壓縮到獨立資料夾 ai_tetris_v021，不覆蓋 V0.2。VS Code 開啟整個資料夾，Ctrl+Shift+P → Python: Select Interpreter，選擇原本已可執行 V0.1.1 的 Python。
-4. 執行 main.py（右上角 Run Python File in Terminal）。若尚未安裝 pygame-ce，執行 launcher.py，依提示同意建立專案內 .venv 及下載套件。不同意則停止。首次下載需網路，Python 需事先安裝。
-5. 不使用 .bat/.cmd/.ps1 或自製 EXE，不修改 Windows 安全政策，不要求管理員權限。若遭封鎖則停止，不繞過防護。
+本版以 **V0.2.3** 為基礎，保留單人模式、雙人本機對戰、Settings／設定、雙語介面、排行榜及既有遊戲規則，並新增 **單人／雙人分開設定按鍵**。**未加入強化學習、聯網功能或 EXE。**
 
-## 功能
-- 滑鼠大廳：Single Player、Two Players - Local、Leaderboard、Settings、Exit。
-- 單人：獨立均勻亂數抽取（有放回，每種機率 1/7，不再使用 7-Bag）、Next 2、Hold、Ghost、簡化 wall kick、Lock Delay、計分及等級。
-- Settings：點擊按鍵後按新的鍵；兩位玩家的七個動作皆可設定；重複或保留按鍵禁止使用。設定立即儲存；Restore defaults 恢復預設。P/Esc 暫停，Enter/R 用於選單或結果畫面，不是可配置動作。
-- 排行榜：單人自然結束且達到前十門檻時提示輸入名稱，最多 16 字元，支援 Unicode 輸入（中文顯示需要可用系統字型，IME 需實機測試）。可跳過。相同類型、同名（英文不分大小寫）保留最高分；同分看消行，再看日期。人類與 AI 即使同名也分開。暫停後重開/離開不計分。雙人不計入單人排行。初始無假資料。
-- 模型資訊：Store.record(..., kind='ai', model={...}) 預留介面，需包含 algorithm、reward、hyperparameters、episodes、timesteps。模型資料快照內嵌成績，點擊 AI 名稱查看詳細內容，滑鼠滾輪可捲動。尚無 AI 訓練、推論或 AI 登錄入口；不要手動造假成績。
-- 雙人：共用鍵盤，兩個獨立棋盤使用相同初始種子；消 1/2/3/4 行分別送 0/1/2/4 垃圾行；先抵銷自己待收垃圾行，同一更新循環的攻擊也可互相抵銷。未消行的鎖定時加入最多 8 行待收垃圾行；先頂出者輸，同一更新循環頂出為平手。簡化規則，不是官方競技規則。
+## 1. 在 Windows 執行
 
-## 預設操作
-|動作|P1|P2|
-|---|---|---|
-|左/右|←/→|A/D|
-|順/逆轉|↑/Z|W/Q|
-|加速下降|↓|S|
-|瞬間落下|Space|F|
-|Hold|C|E|
+1. 將 `AI_Tetris_V0.3.0.zip` 解壓到**新的** `ai_tetris_v030` 資料夾。不要覆寫 V0.2.1 的 Git 專案或既有的 V0.2.3。
+2. 用 VS Code 開啟解壓後的資料夾，選擇安裝了 `pygame-ce` 的 Python 環境。
+3. 尚未安裝的話：`python -m pip install -r requirements.txt`（需網路下載套件）。
+4. 執行 `python main.py`，或依之前的方式直接執行 `main.py`。
+5. 大廳現在多出 **資料管理 / Data management**，可查看存檔容量、自動快照數量、手動匯出 ZIP；原來的單人、雙人、排行榜與設定仍保留。
 
-P 或 Esc 暫停；P/Enter 或滑鼠 Resume 繼續。暫停畫面可重開或回大廳。結果畫面 R/Enter 重開，Esc 回大廳。與前版不同，X 不再是額外旋轉鍵（每動作一個可配置按鍵）。
+## 2. 新增資料安全功能
 
-## 資料及移植
-- data/settings.json、data/leaderboard.json 在第一次儲存時建立。移植可複製 data 資料夾，不複製 .venv；不要覆蓋已有資料，先備份。
-- 遊戲核心仍不依賴 pygame；Game.act、observation、reset(seed) 保留供未來 RL 使用。
-- EXE 尚未製作；未來須在 Windows 封裝並實測，不保證未簽署 EXE 不被安全政策攔截。資料路徑已預留 frozen exe 旁 data 目錄，需有寫入權限。
+| 功能 | 運作方式 |
+| --- | --- |
+| 安全寫入 | 先將新 JSON 寫入同資料夾暫存檔，寫入完成才進行原子替換，避免儲存中斷時留下半份檔案 |
+| 覆寫前快照 | 原有 JSON 發生變動時，先保存舊版本到 `data/backups/`；同一存檔五分鐘內不重複產生大量快照 |
+| 手動匯出 | 透過資料管理頁 **匯出存檔 ZIP**，將現有 `leaderboard.json`、`settings.json`、`language.json` 打包到 `data/exports/` |
+| 完整性核對 | 每個匯出 ZIP 附 `manifest.json` 和 SHA-256，支援指令驗證內容與格式 |
+| 資料容量檢查 | 顯示資料總量、檔案數、快照數、匯出數；異常容量、損壞存檔會產生警示 |
+| 冗餘資料預覽 | 可列出舊備份與舊匯出作為**人工整理參考**，程式**不會自動刪除**資料 |
+| 大小限制 | 避免將大型實驗資料錯誤寫進遊戲 JSON：設定 64 KiB、語言 4 KiB、排行榜 2 MiB |
 
-## 測試與限制
-`python -m unittest discover -s tests -v`：核心、排行榜、按鍵設定及雙人規則共 23 項測試。開發環境沒有 pygame，因此沒有實際執行 GUI，Windows 操作與中文 IME 需實機驗證。尚無 SRS、T-spin、Combo、B2B、音效、操作速度調整、網路對戰或 AI。現有版本獨立保留。
+> **重要：** `data/backups/` 和 `data/exports/` 都仍位於同一台電腦上。若硬碟損壞，這些資料也可能一起遺失。請把重要匯出 ZIP 另外複製到其他硬碟或可信任的儲存空間。
 
-## V0.2.1 變更
-- 方塊可連續重複、任意七顆不保證包含七種方塊；沒有防止長時間缺少某種方塊的機制。固定 seed 仍可重現，雙人使用相同 seed。
-- 新排行榜紀錄標記 single-v0.2.1-iid。因抽取規則改變，建議新版本使用空白排行榜，不複製舊 leaderboard.json；可單獨複製 settings.json 保留按鍵。舊成績保留在 V0.2。
-- 除上述變更，未修改遊戲操作、計分、雙人攻擊或套件依賴。
+> **備份節流：** 五分鐘內多次修改同一檔案，不會每次都產生一份備份。這避免檔案爆增，但代表不是每次修改都保有獨立歷史。重要操作前，請手動匯出 ZIP。
+
+## 3. 資料管理指令（PowerShell）
+
+在 `ai_tetris_v030` 資料夾中開啟終端機：
+
+```powershell
+# 唯讀：查看資料容量、檔案數、錯誤與警示
+python data_manager.py audit
+
+# 建立 ZIP 備份（不改動使用中的排行榜或設定）
+python data_manager.py export
+
+# 唯讀：檢查備份 ZIP 的雜湊值與 JSON 格式
+python data_manager.py verify "data\exports\<備份檔名>.zip"
+
+# 唯讀：列出可考慮整理的舊快照／舊匯出（不執行刪除）
+python data_manager.py preview-cleanup
+```
+
+預設只有 **audit / export / verify / preview-cleanup**，**沒有自動刪除或批次覆寫**命令。
+
+若你日後要還原舊資料：
+
+1. **關閉遊戲**，先把目前的整個 `data/` 資料夾複製到另一個位置，以免覆蓋較新的排行榜。
+2. 執行 `python data_manager.py verify "你的備份.zip"`；只有顯示 `Integrity OK` 才繼續。
+3. 把備份 ZIP 解壓到**獨立暫存資料夾**，不要直接解壓到遊戲目錄。
+4. 比較新舊 `leaderboard.json`；需要復原時，才手動將 ZIP 的 `files/leaderboard.json` 複製至 `data/leaderboard.json`。語言與按鍵也同理。**這是替換而非合併**，因此請先決定保留哪一份。
+
+## 4. 本版如何保留你的遊玩資料
+
+- 本次完整發行包延續 V0.2.3 所收錄的**玩家 `123`、12,886 分、35 行、113 方塊、230 秒**排行榜紀錄。
+- `backup_previous_settings/settings_v021_user_backup.json` 仍保留你之前的雙人自訂鍵位備份，但遊戲不會自動覆蓋當前鍵位。
+- 如果你在其他電腦玩出了更新的排行榜，**不要拿本 ZIP 的 `data/leaderboard.json` 覆蓋它**。先把兩份資料各自備份，再決定要保留或合併哪一份（目前不提供自動合併）。
+- 舊版自訂按鍵與語言設定會優先讀取，不會擅自重設；全新安裝會使用本版單人預設鍵，以及延續 V0.2.3 的雙人預設鍵。
+- Git 將 `data/` 排除，因此 **Git Commit 並不會備份玩家資料**。這是刻意分離原始碼與個人存檔。
+
+## 5. 單人與雙人按鍵分開設定（新增）
+
+進入 **設定 / Settings** 後，在語言選項下方選擇「**單人按鍵 / Single-player keys**」或「**雙人按鍵 / Two-player keys**」。
+
+- **單人模式**：七個動作獨立設定，預設左右方向鍵、上方向鍵順轉、Z 逆轉、下方向鍵下降、Space 落下、C 保留。
+- **雙人模式**：保留玩家 1 和玩家 2 的兩組按鍵配置，且雙人模式內不得重複佔用同一按鍵。
+- **兩種模式之間可以重複用鍵**：例如單人和雙人玩家 1 都可使用「←」，不會互相衝突，因為遊戲不會同時進行單人和雙人模式。
+- 「**重設此模式 / Reset this mode**」只會重設目前選取的單人或雙人按鍵，另一種模式不受影響。
+- 按鍵儲存在 `data/settings.json`，採 `version: 2`、`single`、`multi.p1`、`multi.p2` 結構。舊版的 `{p1,p2}` 存檔會**只在記憶體中轉換**；舊版玩家 1 的配置也會成為單人模式的初始設定，避免遊玩習慣突然改變。只有使用者實際修改或重設按鍵時，才會儲存新格式，並先保留舊版快照。
+
+**提醒：** 一台電腦的單人按鍵是 `single`，雙人時玩家 1 使用 `multi.p1`；改單人不會動到雙人的玩家 1。舊格式過渡期間這兩者初始可能相同，後續可分別調整。
+
+### 單人模式預設
+
+| 動作 | 預設鍵 |
+| --- | --- |
+| 左右移動 | ← / → |
+| 順轉 / 逆轉 | ↑ / Z |
+| 加速下降 / 瞬間落下 | ↓ / Space |
+| 保留方塊 | C |
+
+## 6. 雙人預設鍵位（延續 V0.2.3）
+
+| 動作 | 玩家 1（右） | 玩家 2（左） |
+| --- | --- | --- |
+| 左移 / 右移 | ← / → | A / D |
+| 順時針 / 逆時針旋轉 | 數字鍵盤 4 / 5 | W / Q |
+| 加速下降 / 瞬間落下 | 數字鍵盤 1 / 2 | S / F |
+| 保留方塊 | 數字鍵盤 3 | E |
+
+玩家 1 的數字鍵盤需要開啟 Num Lock。無數字鍵盤的筆電仍可在設定頁自行改鍵；實際多鍵同按限制取決於鍵盤硬體。
+
+## 7. 測試與限制
+
+執行：
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+本版新增 `tests/test_data_management.py` 與 `tests/test_controls_separation.py`。前者涵蓋備份、節流、模擬中斷寫入、ZIP 匯出與 SHA-256 驗證、損壞存檔、容量稽核、無刪除預覽及大小限制；後者檢查單人／雙人設定獨立、舊格式過渡、備份相容與鍵位衝突。
+
+**遊戲核心沒有修改：** `game.py`、`board.py`、`pieces.py`、`battle.py`、`controller.py`、`renderer.py` 與 V0.2.3 相同。資料保存及介面相關修改在 `storage.py`、`data_manager.py`、`main.py`、`i18n.py`。環境沒有 `pygame-ce`，故程式單元測試不等於 Windows 上的實際圖形畫面及多人鍵盤測試，需要你再試玩一次。
+
+## 8. 後續資料管理規劃（尚未實作）
+
+在正式強化學習前，會擴展至 `experiments/` 的 CSV/JSON 紀錄、模型 Checkpoint、重要版本保留、模型訓練與測試的 Seed/超參數追蹤，以及詳細紀錄抽樣與封存。**V0.3.0 目前只處理一般遊戲的資料安全。**

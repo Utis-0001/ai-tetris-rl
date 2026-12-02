@@ -3,3 +3,16 @@ __pycache__/
 *.pyc
 
 data/
+
+# Outputs from future machine-learning experiments.
+training_outputs/
+models/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Build/export artifacts (not used in this Python-only version).
+build/
+dist/
+*.exe
