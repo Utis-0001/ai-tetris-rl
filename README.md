@@ -184,3 +184,71 @@ while not finished:
 3. 固定 `frame_dt` 是模擬時間步，並非人體操作速度；之後 Q-Learning 和 DQN 應共用這個環境及一致的評估 Seeds，才有意義。
 4. 本階段只處理**單人 AI**，不介入雙人模式及排行榜。
 5. 每個完成的學習模型應記錄所使用的程式 Commit、環境與 Reward 版本，之後才製作組員訓練 ZIP。
+
+---
+
+## V0.4.0 Stage 3 — Tabular Q-Learning（新增）
+
+**目前工作分支：** `feature/v040-rl`。Stage 1 Commit 為 `173544e`、Stage 2 為 `9f887a5`；本次補丁只新增 Stage 3 的 `rl/` 模組與測試，並更新 README。**不修改 `game.py`、`board.py`、`rl/env.py`、`main.py`、玩家排行榜或現有 `data/`。** 未發布 `v0.4.0` Tag，也不應提前合併 `main`。
+
+### 核心設計
+
+- **狀態**：`rl/state_encoder.py` 把遊戲觀察壓縮為 9 個整數類別（方塊種類、水平位置分組、垂直位置分組、旋轉、空洞、高度總和、最高列、地形起伏、Hold 是否已使用），編碼版本 `tetris-tabular-v1`。這是**資訊有損**的狀態表示；不會包含完整棋盤、後兩個預覽或所有計時器，**不保證滿足完整馬可夫性**，故是研究基準而非高效 Tetris 最佳模型。
+- **動作**：沿用 Stage 2 的八種實際操作 `noop/left/right/cw/ccw/down/drop/hold`，每個動作後都推進固定模擬時間，不存在將方塊直接傳送到落點的捷徑。
+- **Q-Table**：`rl/q_learning.py` 使用稀疏字典，只有更新過的狀態才佔空間；每個 State 對應八個 Q-value；使用有種子的隨機打破同分動作，避免未學習時永遠選 `noop`。
+- **Q 更新**：`Q(s,a) ← Q(s,a) + α·[r + γ·max Q(s',a') − Q(s,a)]`。Top-out 時將下一狀態價值設為 0；`max_steps` 截斷視為外部時限，可 Bootstrap（同個環境規則不變）。Q 更新過程不呼叫 Pygame，不會修改遊戲排行榜。
+- **探索**：Training 時使用 Episode 線性衰減的 ε-greedy。預設 α=0.15、γ=0.95、ε 從 1.0 衰減至 0.05（150 Episodes）；探索動作使用八動作均勻抽樣。可在 CLI 修改。
+- **驗證**：訓練與評估採不同的方塊 Seed；評估 ε=0、不更新 Q-Table，並以**相同評估 Seeds** 同時跑 Stage 2 的加權 Random Agent 作參考。未訪問過的狀態 Q 全為 0，仍會以獨立固定 Seed 隨機打破同分；所以「ε=0」並不保證所有動作完全確定，卻可重現。
+- **模型安全**：模型儲存為有 Schema、Encoder 版本、Action 順序、訓練配置、Q-values 的 **JSON**；不使用 pickle、`.pt` 反序列化、動態執行或外部套件。讀取時驗證格式、有限數值、重複 State 與檔案大小。Stage 3 不支援續訓 Checkpoint；後續 Stage 4 再規劃。
+
+### Windows PowerShell 操作（專案根目錄）
+
+```powershell
+# 1. 驗證原有測試與 Stage 3 新測試
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# 2. 先跑小規模訓練，只有終端機摘要，不建立輸出
+.\.venv\Scripts\python.exe -m rl.run_q_learning --episodes 20 --eval-episodes 10 --seed 42
+
+# 3. 真正儲存訓練結果，需明確提供 --out，且使用全新資料夾
+.\.venv\Scripts\python.exe -m rl.run_q_learning --episodes 200 --eval-episodes 30 --seed 42 --report-every 50 --out training_outputs/stage3_ql_A1
+
+# 4. 載入既有 Q-Table，用未參與訓練的新 Seed 獨立評估
+.\.venv\Scripts\python.exe -m rl.run_q_learning --mode eval --model training_outputs/stage3_ql_A1/model.json --eval-episodes 50 --eval-seed 200000 --out training_outputs/stage3_ql_A1_eval_new
+
+# 5. 仍然可執行原本單人遊戲畫面
+.\.venv\Scripts\python.exe main.py
+```
+
+`--out` **僅允許位於專案的 `training_outputs/` 底下、尚未存在的子資料夾**；沒有 `--out` 時不會輸出模型、CSV 或 JSON。不同設定／Seed 要使用不同輸出資料夾。路徑不能直接使用 `data/` 或專案外的位置。
+
+輸出檔案：
+
+| 檔名 | 說明 |
+| --- | --- |
+| `model.json` | Q-Table、模型 Schema、State Encoder 版本、Action 順序、超參數與更新次數 |
+| `train_episodes.csv` | 每個訓練回合的 Seed、ε、得分、消行數、Reward、步數、狀態數 |
+| `eval_episodes.csv` | 已訓練 Agent 在新 Seed 上的無學習測試紀錄 |
+| `random_eval_episodes.csv` | 同一批評估 Seed 的加權 Random Agent 成績 |
+| `summary.json` | 訓練與兩種評估的平均指標、狀態數、超參數和環境版本 |
+
+以上輸出都位於 `.gitignore` 排除的 `training_outputs/`，不應加入 GitHub，也不應與原本玩家 `data/` 混合。未來提供組員的結果 ZIP 會在後續階段定義，**此階段不會自行打包模型 ZIP**。
+
+### 初步實測：**尚未學會消行**
+
+在隔離的 Python 測試環境中，以 `--episodes 200 --eval-episodes 30 --seed 42` 完成測試：
+
+| 指標 | Q-Learning 獨立測試 | 同 Seed 加權 Random Agent |
+| --- | ---: | ---: |
+| 平均遊戲分數 | 246.333 | 193.200 |
+| 平均消行數 | 0 | 0 |
+| 平均 Reward | −13.927 | −10.452 |
+
+這表示程式已執行 Q 更新、可訓練與重載，但**不能據此聲稱策略改善或已學會 Tetris**。兩者的探索分布與策略不同，且遊戲分數可以透過下落操作增加，分數提高不代表消行變好。需要在 Stage 4 分析 State 的資訊損失、獎勵稀疏、訓練規模、多 Seed 的統計變異，並可能調整 Reward；任何 Reward 更動都需提升環境版本並對所有參與比較的演算法一致套用。
+
+### 安全與可重現限制
+
+- Windows Python 3.14.6 上的單元測試需要由使用者執行確認；產出環境測試使用的 Python 版本可能不同。
+- 訓練不修改 Git、`data/`、排行榜或外部模型；僅明確指定 `--out` 才建立新資料夾與模型。
+- 評估-only 模式會拒絕與所記錄訓練 Seed 範圍重疊的評估 Seed；數值、參數格式與模型版本均經驗證。
+- 目前 State 只是研究起點，尚未引入 DQN，也沒有聲稱 200 回合足以收斂。
