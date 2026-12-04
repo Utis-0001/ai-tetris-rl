@@ -39,18 +39,16 @@ class TwoPlayerDefaultsTests(unittest.TestCase):
             store.save_settings(defaults())
             self.assertEqual(store.settings(), DEFAULTS)
 
-    def test_legacy_leaderboard_survives_language_and_controls(self):
+    def test_legacy_leaderboard_survives_controls(self):
         with tempfile.TemporaryDirectory() as path:
             store = Store(path)
             store.record('123',12886,35,113,seconds=230)
-            store.save_language('zh-TW')
             store.save_settings(defaults())
             row = store.scores()[0]
             self.assertEqual((row['name'],row['score'],row['lines'],row['seconds']), ('123',12886,35,230))
 
     def test_new_hint_translated(self):
-        self.assertIn('Num Lock', translate('en','key_layout_hint'))
-        self.assertIn('數字鍵盤', translate('zh-TW','key_layout_hint'))
+        self.assertIn('Num Lock', translate('key_layout_hint'))
 
 
 if __name__ == '__main__':

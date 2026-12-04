@@ -7,7 +7,7 @@ from battle import Battle
 from controller import Controller
 from renderer import Renderer, BG, PANEL, TEXT, MUTED, GRID
 from storage import Store, ACTIONS, control_defaults, defaults, validate_single, validate_bindings, normalize_controls
-from i18n import DEFAULT_LANGUAGE, translate
+from i18n import translate
 
 W,H=1000,720
 BLUE=(96,165,250); GOLD=(245,204,68); RED=(240,85,98)
@@ -15,12 +15,7 @@ BLUE=(96,165,250); GOLD=(245,204,68); RED=(240,85,98)
 class App:
     def __init__(self, screen, store=None):
         self.screen=screen; self.ui=Renderer(screen); self.store=store or Store()
-        self.message=''; self.controls=control_defaults(); self.language=DEFAULT_LANGUAGE
-        try:
-            self.language=self.store.language()
-        except (ValueError,OSError,TypeError,KeyError) as e:
-            self.message=self.t('language_load_error',error=e)
-        self.ui.set_language(self.language)
+        self.message=''; self.controls=control_defaults()
         self.namefont=self.ui.namefont
         try:
             loaded=self.store.controls()
@@ -33,7 +28,7 @@ class App:
         self.detail_scroll=0; self.elapsed=0; self.games=[]; self.controllers=[]; self.battle=None
         self.data_stats=None
 
-    def t(self,key,**values):return translate(self.language,key,**values)
+    def t(self,key,**values):return translate(key,**values)
     def text(self,t,x,y,**kw):self.ui.text(t,x,y,**kw)
     def button(self,t,rect,fn,disabled=False,selected=False):
         r=pygame.Rect(rect);hover=r.collidepoint(pygame.mouse.get_pos()) and not disabled
@@ -43,14 +38,6 @@ class App:
         if font.size(str(t))[0]>r.width-14:font=self.ui.small
         self.text(t,*r.center,color=MUTED if disabled else TEXT,font=font,center=True)
         if not disabled:self.buttons.append((r,fn))
-    def change_language(self,language):
-        if language==self.language:return
-        try:self.store.save_language(language)
-        except (ValueError,OSError,TypeError) as e:
-            self.message=self.t('language_save_error',error=e);return
-        self.language=language;self.ui.set_language(language)
-        self.namefont=self.ui.namefont
-        self.message=self.t('language_saved')
     def title(self,title,subtitle=''):
         self.text(title,W//2,53,font=self.ui.big,center=True)
         if subtitle: self.text(subtitle,W//2,90,color=MUTED,center=True)
@@ -240,21 +227,18 @@ class App:
         elif self.mode in ('play','pause'):self.draw_game()
         elif self.mode=='settings':
             self.title(self.t('settings_title'),self.t('settings_hint'))
-            self.text(self.t('language'),110,118,color=MUTED)
-            self.button('English',(536,110,154,37),lambda:self.change_language('en'),selected=self.language=='en')
-            self.button('繁體中文',(701,110,154,37),lambda:self.change_language('zh-TW'),selected=self.language=='zh-TW')
-            self.button(self.t('single_keys_tab'),(185,157,285,43),
+            self.button(self.t('single_keys_tab'),(185,134,285,43),
                         lambda:self.change_settings_scope('single'),selected=self.settings_scope=='single')
-            self.button(self.t('multi_keys_tab'),(530,157,285,43),
+            self.button(self.t('multi_keys_tab'),(530,134,285,43),
                         lambda:self.change_settings_scope('multi'),selected=self.settings_scope=='multi')
-            self.text(self.t('action'),110,224,color=MUTED)
+            self.text(self.t('action'),110,209,color=MUTED)
             if self.settings_scope=='single':
-                self.text(self.t('single_keys_heading'),680,224,color=BLUE,center=True)
+                self.text(self.t('single_keys_heading'),680,209,color=BLUE,center=True)
             else:
-                self.text(self.t('player_1'),445,224,color=BLUE,center=True)
-                self.text(self.t('player_2'),740,224,color=BLUE,center=True)
+                self.text(self.t('player_1'),445,209,color=BLUE,center=True)
+                self.text(self.t('player_2'),740,209,color=BLUE,center=True)
             for i,a in enumerate(ACTIONS):
-                y=249+i*48
+                y=244+i*48
                 self.text(self.t('action_'+a),110,y+10)
                 if self.settings_scope=='single':
                     label=(self.t('press_key') if self.capture==('single',None,a)
@@ -336,7 +320,7 @@ class App:
 def main():
     pygame.init()
     try:
-        screen=pygame.display.set_mode((W,H));pygame.display.set_caption('AI Tetris V0.3.0')
+        screen=pygame.display.set_mode((W,H));pygame.display.set_caption('AI Tetris V0.4.0 Stage 1')
         app=App(screen);clock=pygame.time.Clock()
         while app.running:
             dt=min(clock.tick(FPS)/1000,.1)

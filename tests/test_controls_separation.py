@@ -101,11 +101,10 @@ class ControlsSeparationTests(unittest.TestCase):
 
     def test_backup_export_contains_new_schema(self):
         self.store.save_controls(control_defaults())
-        self.store.save_language('zh-TW')
         self.store.record('123', 12886, 35, 113, seconds=230)
         archive = export_data(self.root)
         manifest = verify_export(archive)
-        self.assertEqual(set(manifest['files']), {'settings.json', 'language.json', 'leaderboard.json'})
+        self.assertEqual(set(manifest['files']), {'settings.json', 'leaderboard.json'})
         with ZipFile(archive) as saved:
             settings = json.loads(saved.read('files/settings.json'))
         self.assertEqual(settings['version'], 2)
