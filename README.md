@@ -252,3 +252,44 @@ while not finished:
 - 訓練不修改 Git、`data/`、排行榜或外部模型；僅明確指定 `--out` 才建立新資料夾與模型。
 - 評估-only 模式會拒絕與所記錄訓練 Seed 範圍重疊的評估 Seed；數值、參數格式與模型版本均經驗證。
 - 目前 State 只是研究起點，尚未引入 DQN，也沒有聲稱 200 回合足以收斂。
+
+---
+
+## V0.4.0 Stage 4A — Q-Learning 診斷與學習曲線（新增）
+
+Stage 3 (`daee449`) 驗證了模型可訓練、儲存、重載，但 200 回合後仍未成功消行。**本階段不變更 `game.py`、`board.py`、`rl/env.py`、`rl/q_learning.py`、`rl/state_encoder.py`、`rl/run_q_learning.py` 或任何原始 Reward／訓練規則。** 只加入讀取已儲存模型的診斷模組與測試。
+
+核心：`rl/diagnostics.py`（記錄與統計）、`rl/run_diagnostics.py`（CLI、訓練曲線 CSV/SVG）、`tests/test_rl_diagnostics.py`。報告研究紀錄位於 `docs/research_notes/stage3_q_learning_bottleneck.md`。
+
+### Windows PowerShell 操作
+
+```powershell
+# 1. 全部單元測試（原 88 項 + Stage 4A 新測試）
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# 2. 僅顯示診斷摘要（不建立任何檔案，直接使用 Stage 3 儲存的模型和訓練 CSV）
+.\.venv\Scripts\python.exe -m rl.run_diagnostics --model training_outputs/stage3_ql_A1/model.json --episodes 10 --seed 300000
+
+# 3. 正式 50 回合診斷（Q-Learning 與 Random 各 50，使用相同起始環境 Seed）
+.\.venv\Scripts\python.exe -m rl.run_diagnostics --model training_outputs/stage3_ql_A1/model.json --episodes 50 --seed 300000 --window 25 --out training_outputs/stage4a_diagnostic_A1
+```
+
+`--model`、`--train-csv` **只允許讀取專案 `training_outputs/` 下的檔案**；`--out` 僅允許建立該目錄下**尚不存在的新子目錄**，拒絕覆寫。若已使用上述輸出資料夾，請更換新的名稱。未提供 `--out` 時**不建立檔案**，也不修改模型、Q-value 或訓練 RNG。預設會讀取與模型同目錄的 `train_episodes.csv` 來製作學習曲線；可用 `--train-csv` 明確指定 Stage 3 原始訓練 CSV。
+
+輸出內容：
+
+| 檔案 | 用途 |
+| --- | --- |
+| `diagnostic_episodes.csv` | 逐回合 Score、Lines、Pieces、Steps、單塊操作、Reward 四項分解、無效操作、Holes、Height、未見 State 與 Q-value tie 比率 |
+| `action_counts.csv` | Q-Learning / Random 八種動作的使用次數、比例及無效次數 |
+| `diagnostics_summary.json` | 兩種策略的比較摘要、Q-value 統計、限制與環境版本 |
+| `learning_curve.csv` | 由 Stage 3 訓練紀錄分箱彙總：Score / Lines / Reward / Steps |
+| `learning_curve.svg` | 免安裝繪圖套件的 Score、Lines、Reward 三個訓練曲線圖，可用瀏覽器開啟 |
+
+### 重要研究注意事項
+
+- Random Agent **偏好 hard drop**，而 Q-Learning 是貪婪 Q-Table 策略（未知狀態的 Q-values 全 0 並隨機打破同分）；兩者操作次數與方塊量原本就可能差異很大，不能只靠單一指標宣稱優劣。
+- Reward 分項是依**原有** `RewardConfig` 公式重新計算與驗證；不增加新獎勵、不在模型內寫入測試結果。
+- 學習曲線反映 **Stage 3 訓練期的原始結果**，本次診斷只重播已儲存的代理人，不會更新 Q-Table。
+- 同一初始 Seed 不保證兩個不同策略會消耗完全相同數量的方塊；真正的結論需要多 Seed、不同狀態和獎勵版本的後續消融實驗。
+- 不要將模型、訓練資料夾或舊版私人 `data/` 加入 Git。Stage 4A 修改只提交新增程式碼、文件與測試。
