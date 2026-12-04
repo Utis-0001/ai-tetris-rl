@@ -116,3 +116,71 @@ python -m unittest discover -s tests -v
 - 玩家名稱可以包含 Unicode 字元（包含中文），不代表介面仍有中文模式；名稱字型仍會嘗試使用本機 CJK 字型。
 - 本階段只移除語言切換，尚未實作 RL 模型及訓練功能。
 - 為避免將私人資料或虛擬環境加入 Git，僅複製本次更新的原始碼檔案，不要把打包的 `.git/`、`.venv/`、`data/` 覆蓋到專案。
+
+---
+
+## V0.4.0 Stage 2 — Headless RL Environment & Random Agent（新增）
+
+Stage 1 的英文單一介面已通過 56 項本機測試。Stage 2 在 **`rl/` 內新增獨立環境**；`game.py`、`board.py`、`main.py` 和其他原有遊戲規則均不需修改。**這個階段還沒有 Q-Table、DQN、模型訓練或模型 ZIP。**
+
+### 訓練環境 API
+
+```python
+from rl.env import TetrisEnv
+
+env = TetrisEnv(seed=42, frame_dt=0.1, max_steps=3000)
+obs, info = env.reset(seed=42)
+finished = False
+while not finished:
+    obs, reward, terminated, truncated, info = env.step("drop")
+    finished = terminated or truncated
+```
+
+- `reset(seed) -> (observation, info)`：每次重設遊戲；使用相同 Seed 可重現方塊序列。若省略 Seed，則重用前次 Seed（初始未設 Seed 時不保證重現）。
+- `step(action) -> (observation, reward, terminated, truncated, info)`：一個離散 Action 推進 `frame_dt` 秒的模擬時間（預設 0.1s），沒有即時等待。
+- `terminated`：棋盤 Top-out；`truncated`：達到 `max_steps` 的防呆上限；兩者都需要先 `reset()` 才能繼續呼叫 `step()`。
+- `observation()`：提供遊戲棋盤的深度拷貝、目前方塊與位置／旋轉、後兩個預覽、Hold、分數／行數及棋盤特徵。**不包含畫面，也不需要 Pygame。**
+- `info`：每一步是否有效、清除行數、鎖定方塊數、遊戲分數差異、累計步數等。**遊戲分數與訓練 Reward 分開保存。**
+
+動作固定為：`noop`, `left`, `right`, `cw`, `ccw`, `down`, `drop`, `hold`。AI 透過現有 `Game.act()` 控制方塊，**不允許傳送落點或跳過既有碰撞規則**。每一步都推進重力／鎖定時間；不合法操作會被扣分。原本遊戲的「純隨機、允許重複」方塊生成邏輯保留。
+
+### Stage 2 的暫定 Reward
+
+| 事件 | 額外獎勵 |
+| --- | ---: |
+| 每一步 | −0.01 |
+| 無效動作 | −0.05 |
+| 清 1 / 2 / 3 / 4 行 | +10 / +30 / +50 / +80 |
+| 遊戲結束（Top-out） | −10 |
+
+以上為**初始環境測試用基準獎勵**，不是經過調參的最佳策略。Reward 與 `Game.score` 完全不同。Q-Learning 階段會評估稀疏獎勵問題、是否需要安全的特徵獎勵、以及怎麼避免無限移動或無效操作。
+
+### 無視窗 Random Agent 測試
+
+在專案根目錄 PowerShell（使用已啟用的 `.venv`）：
+
+```powershell
+# 先跑 10 回合，只顯示摘要，不輸出任何檔案
+.\.venv\Scripts\python.exe -m rl.run_random --episodes 10 --seed 42
+
+# 保存 CSV/JSON：僅在明確指定 --out 時建立；不會覆寫同名輸出
+.\.venv\Scripts\python.exe -m rl.run_random --episodes 100 --seed 42 --out training_outputs/stage2_random_seed42
+
+# 原有單元測試 + 新增環境測試
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+`--out` 會輸出：
+
+- `episodes.csv`：每回合 Seed、分數、消行數、方塊數、步數、總 Reward、結束原因。
+- `summary.json`：環境版本、演算法、Seed、平均得分、平均消行數及完成回合數。
+
+**安全說明**：預設只列印摘要，不建立輸出；`training_outputs/` 已列入 `.gitignore`。若已存在同名報表，匯出會拒絕覆寫，請改用另一個輸出資料夾。請勿使用 `git add -A` 意外提交訓練成果。
+
+### 已知限制與下一階段
+
+1. Random Agent 只用來檢查環境是否可執行、可重現，沒有任何學習能力。得分與清行數低是正常的。
+2. 本階段 Observation 是**原始狀態**，尚未進行 Q-Table 的有限狀態離散化；下一階段需定義並評估離散特徵，避免 Q-Table 狀態爆炸。
+3. 固定 `frame_dt` 是模擬時間步，並非人體操作速度；之後 Q-Learning 和 DQN 應共用這個環境及一致的評估 Seeds，才有意義。
+4. 本階段只處理**單人 AI**，不介入雙人模式及排行榜。
+5. 每個完成的學習模型應記錄所使用的程式 Commit、環境與 Reward 版本，之後才製作組員訓練 ZIP。
