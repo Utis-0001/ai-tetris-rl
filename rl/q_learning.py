@@ -61,7 +61,8 @@ class QLearningAgent:
         return ACTIONS[random_source.choice(candidates)]
 
     def update(self, state: tuple[int, ...], action: str, reward: float,
-               next_state: tuple[int, ...], *, terminated: bool) -> float:
+               next_state: tuple[int, ...], *, terminated: bool,
+               next_allowed_actions: tuple[str, ...] | None = None) -> float:
         if action not in ACTIONS:
             raise ValueError("Unknown action")
         if not _real(reward):
@@ -70,13 +71,24 @@ class QLearningAgent:
             raise ValueError("terminated must be boolean")
         if not valid_state(state) or not valid_state(next_state):
             raise ValueError("Invalid discrete state")
+        if next_allowed_actions is not None:
+            if (not isinstance(next_allowed_actions, tuple) or not next_allowed_actions
+                    or len(set(next_allowed_actions)) != len(next_allowed_actions)
+                    or any(a not in ACTIONS for a in next_allowed_actions)):
+                raise ValueError("next_allowed_actions must be a nonempty tuple of distinct actions")
         if state not in self.q_table:
             if len(self.q_table) >= MAX_STATES:
                 raise MemoryError(f"Q-Table exceeded {MAX_STATES} unique states")
             self.q_table[state] = [0.0] * len(ACTIONS)
         values = self.q_table[state]
         position = ACTIONS.index(action)
-        next_best = 0.0 if terminated else max(self._values(next_state))
+        if terminated:
+            next_best = 0.0
+        elif next_allowed_actions is None:
+            next_best = max(self._values(next_state))
+        else:
+            next_values = self._values(next_state)
+            next_best = max(next_values[ACTIONS.index(a)] for a in next_allowed_actions)
         td_target = reward + self.gamma * next_best
         td_error = td_target - values[position]
         updated = values[position] + self.alpha * td_error

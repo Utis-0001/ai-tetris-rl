@@ -293,3 +293,77 @@ Stage 3 (`daee449`) 驗證了模型可訓練、儲存、重載，但 200 回合�
 - 學習曲線反映 **Stage 3 訓練期的原始結果**，本次診斷只重播已儲存的代理人，不會更新 Q-Table。
 - 同一初始 Seed 不保證兩個不同策略會消耗完全相同數量的方塊；真正的結論需要多 Seed、不同狀態和獎勵版本的後續消融實驗。
 - 不要將模型、訓練資料夾或舊版私人 `data/` 加入 Git。Stage 4A 修改只提交新增程式碼、文件與測試。
+
+---
+
+## V0.4.0 Stage 4B — 改變 Action Selection 的控制實驗與加速視覺化
+
+**基礎 Commit：Stage 3 `daee449`；Stage 4A 應先由使用者自行提交。** 本補丁新增 `rl/policy_variants.py`、`rl/run_policy_ablation.py`、`rl/visualizer.py`、`tests/test_policy_ablation.py`，更新 `rl/q_learning.py` 的可選合法動作 TD 更新介面及本 README/研究紀錄。**不修改** `game.py`、`board.py`、`renderer.py`、`main.py`、State Encoder 或 Reward。
+
+### 實驗分組（每個對比只改一個主要因素）
+
+| 組別 | 動作選擇 | 目的 |
+| --- | --- | --- |
+| B0 | 舊版 Q-Learning，隨機打破最大值並列 | 完全重現 Stage 3 的對照組 |
+| B1 | 並列最大 Q-value 時，如有其他選擇則略過 noop | 單獨研究 Noop tie 問題 |
+| B2 | 只從預測有效的動作選擇；重新訓練時 TD 目標也僅考慮合法下一動作 | 單獨研究無效動作與 Hold 限制問題 |
+
+**B2 並非 B1+B2**：B2 仍然以原版方式打破零值並列，因此可能仍常選到 noop。B1 不會因為跳過 noop 而擋掉其他無效動作。兩者不可直接視為合併最佳化。狀態仍是同一個資訊有損 `tetris-tabular-v1`。
+
+`replay` 用同一份 Stage 3 `model.json`、同一批新測試 Seed 比較 B0/B1/B2，只測試推論動作策略；`train` 以同樣的參數與訓練 Seed 各自從頭訓練 B0/B1/B2，再統一評估。`evaluate` 讀取某個 Stage 4B 模型的儲存政策與參數，不再更新 Q-Table。三種模式都不會覆寫舊模型；只有提供 `--out` 才建立新資料夾。
+
+### 加速視覺化
+
+新增 `--visualize --speed 8`，**獨立啟動 Pygame 的 AI 看盤視窗**。這個功能不會改動棋盤模擬的 `frame_dt=0.1`、遊戲規則、Reward、Q 更新或 Seed。`--speed` 範圍 0.5～64；在過快倍率時只減少繪製影格，**不跳過任何 AI Action 或訓練更新**。目前是獨立 AI 觀察視窗，尚未整合進 `main.py` 的大廳。
+
+- `Space`：暫停／繼續，僅在顯示的回合生效。
+- `+` / `-`：在視窗中把播放倍率加倍／減半。
+- `Esc` 或關閉視窗：停止顯示，**餘下工作無視窗繼續進行**；若要停止整個實驗，可在終端機按 Ctrl+C。
+- `--watch-episodes 1`：`replay` / `evaluate` 每個組別只顯示前 1 個測試回合，其餘無視窗評估。
+- `--watch-every 50`：`train` 模式中每個組別顯示第 1、51、101、151……回合，其他無視窗高速訓練。**設定 `--watch-every 1` 即顯示每個訓練回合**。搭配 `--watch-episodes 1` 還會顯示各組的前 1 個獨立評估回合。
+- 不提供 `--visualize` 即完全不會載入 Pygame；Q-Learning 訓練本體仍可在純 Python 執行。
+
+### Windows PowerShell 範例
+
+```powershell
+# 1) 所有單元測試
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# 2) 直接觀看已儲存的 Stage 3 模型（每組前 1 回合 8 倍速）
+.\.venv\Scripts\python.exe -m rl.run_policy_ablation --mode replay --model training_outputs/stage3_ql_A1/model.json --episodes 10 --eval-seed 400000 --visualize --speed 8 --watch-episodes 1
+
+# 3) 完整訓練 B0/B1/B2，各 200 回合，每 50 回合顯示一個訓練回合
+.\.venv\Scripts\python.exe -m rl.run_policy_ablation --mode train --train-episodes 200 --eval-episodes 30 --seed 42 --eval-seed 400000 --visualize --speed 16 --watch-every 50 --watch-episodes 1 --out training_outputs/stage4b_policy_train_A1
+
+# 4) 如要從頭到尾都看每個訓練回合（先用小規模 20 回合測試）：
+.\.venv\Scripts\python.exe -m rl.run_policy_ablation --mode train --train-episodes 20 --eval-episodes 5 --seed 42 --eval-seed 400000 --visualize --speed 16 --watch-every 1 --watch-episodes 0
+
+# 5) 完全無視窗對照，輸出請使用不同的新資料夾
+.\.venv\Scripts\python.exe -m rl.run_policy_ablation --mode train --train-episodes 200 --eval-episodes 30 --seed 42 --eval-seed 400000 --out training_outputs/stage4b_policy_train_headless_A1
+
+# 6) 觀看 B2 已訓練模型，在新的 Seed 上測試
+.\.venv\Scripts\python.exe -m rl.run_policy_ablation --mode evaluate --model training_outputs/stage4b_policy_train_A1/model_B2.json --eval-episodes 10 --eval-seed 600000 --visualize --speed 4 --watch-episodes 2
+```
+
+`train` 輸出 `model_B0.json`、`model_B1.json`、`model_B2.json`、各自的 `train_episodes_*.csv`、共用 `evaluation_episodes.csv`、`action_counts.csv`、`summary.json`。Stage 4B 模型 JSON 內含 `policy_variant`，避免未來誤用 Stage 3 的舊策略評估新模型。`replay` 不建立新的模型檔。
+
+### 訓練舊資料清理提醒（**唯讀建議，不自動刪除**）
+
+目前應保留：
+
+- `training_outputs/stage3_ql_A1/`：**R-001 基準模型**、原始訓練 CSV 與摘要，Stage 4B 重播必須使用。
+- `training_outputs/stage4a_diagnostic_A1/`：重要診斷資料、動作分布與學習曲線，作為 10～12 分鐘簡報的候選素材。
+- `docs/research_notes/stage3_q_learning_bottleneck.md`：原始數據與研究假說，應隨原始碼版本控制保留。
+
+**未來可評估封存後移出專案**：`training_outputs/stage2_random_seed42/`、`training_outputs/stage3_ql_A1_eval_new/`，只在已將需要的摘要與原始 CSV 備份、確定不再需要重算統計後才整理。Stage 4B 臨時測試目錄也可在正式比較完成後整理。不要自動刪除、不要動 `data/`、不要刪原始 R-001 模型。
+
+唯讀查看哪些目錄比較佔空間：
+
+```powershell
+Get-ChildItem .\training_outputs -Directory | ForEach-Object {
+    $bytes = (Get-ChildItem $_.FullName -File -Recurse | Measure-Object Length -Sum).Sum
+    [pscustomobject]@{ Name=$_.Name; SizeMB=[math]::Round($bytes / 1MB, 2) }
+} | Sort-Object SizeMB -Descending | Format-Table -AutoSize
+```
+
+請先人工檢查與另行備份，**本版本不提供清除指令**。未來組員輸出的訓練 ZIP 也需先完成驗證，才考慮整理本機副本。
