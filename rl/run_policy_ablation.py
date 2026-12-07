@@ -117,7 +117,8 @@ def evaluate_variant(agent: QLearningAgent, options: TrainingOptions, *,
 
 
 def train_variant(options: TrainingOptions, *, variant: str,
-                  viewer: Visualizer | None = None, watch_every: int = 50):
+                  viewer: Visualizer | None = None, watch_every: int = 50,
+                  on_episode=None):
     """Train from scratch with one controlled policy intervention.
 
     B0 calls original Stage 3 choose_action/update, so it should reproduce
@@ -158,6 +159,8 @@ def train_variant(options: TrainingOptions, *, variant: str,
                 row.update(epsilon=round(epsilon, 6),
                            unique_states=len(agent.q_table), q_updates=agent.updates)
                 rows.append(row)
+                if on_episode is not None:
+                    on_episode(variant, index + 1, row, len(agent.q_table))
                 break
     return agent, rows, _metrics(rows)
 
