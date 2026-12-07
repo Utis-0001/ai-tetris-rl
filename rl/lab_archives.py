@@ -133,8 +133,8 @@ def _verify_models(folder: Path, summary: dict) -> None:
     """Use the existing bounded JSON Q-Learning loader; never deserialize code."""
     if summary['algorithm'] == 'deep_q_network':
         from .dqn import DQNAgent
-        from .dqn_config import DQNOptions
-        options = DQNOptions(**summary['training_config'])
+        from .dqn_config import dqn_options_from_saved
+        options = dqn_options_from_saved(summary['training_config'])
         if (summary.get('model_format') != 'torch_state_dict_weights_only'
                 or summary.get('neural_network', {}).get('hidden_size') != options.dqn_hidden_size):
             raise ValueError('Invalid DQN model metadata')

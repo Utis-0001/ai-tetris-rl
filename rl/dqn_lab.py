@@ -14,6 +14,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .dqn import DQNAgent, DQN_VERSION
+from .lab_artifacts import publish_run
+from .experiment_metadata import training_provenance
 from .dqn_config import DQN_ENCODER
 from .diagnostics import EpisodeTracker
 from .env import ACTIONS, TetrisEnv
@@ -41,22 +43,25 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class):
     root.mkdir(parents=True,exist_ok=True)
     stage=root/f'.pending_{run_id}'
     final=root/run_id
-    if stage.exists() or final.exists():
-        raise FileExistsError('DQN training run already exists')
+    if final.exists() or stage.exists():
+        raise FileExistsError('DQN training run path not available')
+    if stage.is_symlink():
+        raise ValueError('Linked training run folder not allowed')
+    stage.mkdir(exist_ok=False)
     # Thread control is process-local (this is the training child).
     import torch
-    torch.set_num_threads(min(torch.get_num_threads(),2))
+    torch.set_num_threads(1)
     agent=DQNAgent(hidden_size=opt.dqn_hidden_size,lr=opt.dqn_lr,
                    gamma=opt.gamma,seed=opt.seed,buffer_size=opt.dqn_buffer_size,
                    batch_size=opt.dqn_batch_size,warmup=opt.dqn_warmup,
                    target_update=opt.dqn_target_update,
                    train_frequency=opt.dqn_train_frequency,device=opt.dqn_device)
+    train=[]
     emit('started',variants=['DQN'],episodes_per_policy=opt.episodes,
-         total_train_episodes=opt.episodes)
+         total_train_episodes=opt.episodes,completed=0)
     emit('phase',phase='train',policy='DQN',message=f'Training DQN on {agent.device}')
     viewer=frame_stream_class(settings.speed,frame_dt=opt.frame_dt) if settings.visualize else None
     env=TetrisEnv(frame_dt=opt.frame_dt,max_steps=opt.max_steps)
-    train=[]
     for i in range(opt.episodes):
         seed=opt.seed+i
         obs,_=env.reset(seed=seed)
@@ -123,8 +128,7 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class):
     emit('eval_result',policy='DQN',score=eval_metrics['mean_score'],
          lines=eval_metrics['mean_lines'],reward=eval_metrics['mean_total_reward'])
     emit('phase',phase='export',policy='DQN',message='Exporting DQN weights and ZIP')
-    stage.mkdir(exist_ok=False)
-    # Never overwrite previous runs; stage contains only newly-created artifacts.
+    # Exchange ZIP contains only final model and metrics, never optimizer/replay.
     agent.save(stage/'model_DQN.pt')
     _csv(stage/'train_episodes_DQN.csv',TRAIN_COLUMNS,train)
     _csv(stage/'evaluation_episodes.csv',EPISODE_FIELDS,eval_rows)
@@ -138,19 +142,11 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class):
                                      hidden_size=opt.dqn_hidden_size,actions=len(ACTIONS)),
                  model_format='torch_state_dict_weights_only',
                  device_used=agent.device,gradient_updates=agent.updates,
+                 runtime=training_provenance(algorithm='dqn',encoder=DQN_ENCODER),
                  interpretation='independent_dqn_training_same_tetris_reward_and_action_space')
     (stage/'summary.json').write_text(json.dumps(summary,indent=2,ensure_ascii=False,
                                                   allow_nan=False)+'\n',encoding='utf-8')
-    hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(stage.iterdir()) if p.is_file()}
-    (stage/'manifest.json').write_text(json.dumps({'schema':'ai-tetris-lab-results-v1',
-                                                    'sha256':hashes},indent=2)+'\n',
-                                       encoding='utf-8')
-    zippath=stage/f'{run_id}.zip'
-    with zipfile.ZipFile(zippath,mode='x',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
-        for p in sorted(stage.iterdir()):
-            if p.is_file() and p!=zippath:
-                z.write(p,arcname=p.name)
-    stage.rename(final)
+    publish_run(stage,final,run_id)
     emit('done',run_id=run_id,directory=str(final),zip=str(final/f'{run_id}.zip'),
          summary={'DQN':eval_metrics})
     return final

@@ -23,6 +23,8 @@ from .run_policy_ablation import (train_variant, evaluate_variant,
                                   STAGE4B_VERSION)
 from .run_q_learning import TRAIN_FIELDS
 from .state_encoder import ENCODER_VERSION
+from .lab_artifacts import publish_run
+from .experiment_metadata import training_provenance
 
 
 def emit(event: str, **data) -> None:
@@ -78,6 +80,7 @@ def _save_artifacts(settings: LabSettings, run_id: str,
                    mode='train', variants=list(variants),
                    training_config=asdict(options), lab_config=asdict(settings),
                    train_results=train_results, results=results,
+                   runtime=training_provenance(algorithm='q_learning',encoder=ENCODER_VERSION),
                    interpretation='separately_trained_policies_same_seeds_and_reward')
     for variant in variants:
         agents[variant].save(stage / f'model_{variant}.json',
@@ -89,22 +92,7 @@ def _save_artifacts(settings: LabSettings, run_id: str,
     write_csv(stage / 'action_counts.csv', ACTION_FIELDS, action_rows)
     (stage / 'summary.json').write_text(json.dumps(summary, indent=2, ensure_ascii=False,
                                                  allow_nan=False) + '\n', encoding='utf-8')
-    hashes = {}
-    for path in sorted(stage.iterdir()):
-        if path.is_file():
-            hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    (stage / 'manifest.json').write_text(
-        json.dumps({'schema': 'ai-tetris-lab-results-v1', 'sha256': hashes}, indent=2) + '\n',
-        encoding='utf-8')
-    # A self-contained ZIP for teammates to hand back, with a sha256 manifest.
-    zip_path = stage / f'{run_id}.zip'
-    with zipfile.ZipFile(zip_path, mode='x', compression=zipfile.ZIP_DEFLATED,
-                         compresslevel=6) as archive:
-        for path in sorted(stage.iterdir()):
-            if path.is_file() and path != zip_path:
-                archive.write(path, arcname=path.name)
-    stage.rename(final)
-    return final
+    return publish_run(stage, final, run_id)
 
 
 def run(settings: LabSettings, run_id: str) -> Path:

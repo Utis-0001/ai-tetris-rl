@@ -7,6 +7,7 @@ with weights_only=True. Never load a teammate's arbitrary pickle/checkpoint.
 from __future__ import annotations
 import random
 from collections import deque
+
 from pathlib import Path
 
 from config import COLS, ROWS
@@ -59,6 +60,70 @@ def make_network(hidden_size:int):
                          nn.Linear(hidden_size,len(ACTIONS)))
 
 
+class CompactReplay:
+    """Memory-efficient replay: float32 NumPy vectors, not Python-float lists.
+
+    Allocates incrementally up to capacity. The public sample API retains the
+    original 6-field transition contract for compatibility.
+    """
+    def __init__(self, capacity: int):
+        self.capacity = capacity
+        self.items = deque(maxlen=capacity)
+
+    def __len__(self):
+        return len(self.items)
+
+    def append(self, row):
+        import numpy as np
+        state, action, reward, successor, terminal, truncated = row
+        a = np.asarray(state, dtype=np.float32)
+        b = np.asarray(successor, dtype=np.float32)
+        if a.shape != (OBS_SIZE,) or b.shape != (OBS_SIZE,):
+            raise ValueError('Replay state shape mismatch')
+        self.items.append((a, int(action), float(reward), b, bool(terminal), bool(truncated)))
+
+    def sample(self, rng, count: int):
+        return rng.sample(self.items, count)
+
+    def export_arrays(self):
+        import numpy as np
+        n=len(self.items)
+        states=np.empty((n, OBS_SIZE),dtype=np.float32)
+        next_states=np.empty((n, OBS_SIZE),dtype=np.float32)
+        actions=np.empty(n,dtype=np.uint8)
+        rewards=np.empty(n,dtype=np.float32)
+        terminated=np.empty(n,dtype=np.bool_)
+        truncated=np.empty(n,dtype=np.bool_)
+        for i,(s,a,r,nxt,term,trunc) in enumerate(self.items):
+            states[i],next_states[i]=s,nxt
+            actions[i],rewards[i]=a,r
+            terminated[i],truncated[i]=term,trunc
+        return dict(states=states, next_states=next_states,actions=actions,
+                    rewards=rewards,terminated=terminated,truncated=truncated)
+
+    def import_arrays(self,arrays):
+        import numpy as np
+        expected={'states','next_states','actions','rewards','terminated','truncated'}
+        if set(arrays)!=expected:
+            raise ValueError('Missing replay arrays')
+        n=len(arrays['actions'])
+        if n>self.capacity or arrays['states'].shape!=(n,OBS_SIZE) or arrays['next_states'].shape!=(n,OBS_SIZE):
+            raise ValueError('Replay capacity or shape mismatch')
+        types={'states':np.float32,'next_states':np.float32,'actions':np.uint8,
+               'rewards':np.float32,'terminated':np.bool_,'truncated':np.bool_}
+        for key,dtype in types.items():
+            if arrays[key].dtype!=dtype or arrays[key].shape != ((n,OBS_SIZE) if key in ('states','next_states') else (n,)):
+                raise ValueError(f'Invalid replay array {key}')
+        if (not np.isfinite(arrays['states']).all() or not np.isfinite(arrays['next_states']).all()
+                or not np.isfinite(arrays['rewards']).all() or np.any(arrays['actions']>=len(ACTIONS))):
+            raise ValueError('Invalid replay values')
+        self.items.clear()
+        for i in range(n):
+            self.items.append((arrays['states'][i].copy(),int(arrays['actions'][i]),
+                               float(arrays['rewards'][i]),arrays['next_states'][i].copy(),
+                               bool(arrays['terminated'][i]),bool(arrays['truncated'][i])))
+
+
 class DQNAgent:
     def __init__(self, *, hidden_size=128, lr=0.001, gamma=0.95, seed=42,
                  buffer_size=10000, batch_size=64, warmup=200,
@@ -78,7 +143,7 @@ class DQNAgent:
         self.target.load_state_dict(self.online.state_dict())
         self.target.eval()
         self.optimizer=torch.optim.Adam(self.online.parameters(),lr=lr)
-        self.replay=deque(maxlen=buffer_size)
+        self.replay=CompactReplay(buffer_size)
         self.batch_size=batch_size
         self.warmup=warmup
         self.target_update=target_update
@@ -110,11 +175,12 @@ class DQNAgent:
         if (len(self.replay)<max(self.batch_size,self.warmup)
                 or self.steps%self.train_frequency):
             return None
-        batch=self.rng.sample(self.replay,self.batch_size)
-        states=torch.tensor([row[0] for row in batch],dtype=torch.float32,device=self.device)
+        batch=self.replay.sample(self.rng,self.batch_size)
+        import numpy as np
+        states=torch.from_numpy(np.stack([row[0] for row in batch])).to(self.device)
         actions=torch.tensor([row[1] for row in batch],dtype=torch.long,device=self.device)
         rewards=torch.tensor([row[2] for row in batch],dtype=torch.float32,device=self.device)
-        next_states=torch.tensor([row[3] for row in batch],dtype=torch.float32,device=self.device)
+        next_states=torch.from_numpy(np.stack([row[3] for row in batch])).to(self.device)
         # For an administrative time-limit truncation, bootstrap is permitted;
         # only a true game-over (terminated) removes the future-value term.
         terminated=torch.tensor([row[4] for row in batch],dtype=torch.float32,device=self.device)
@@ -156,10 +222,17 @@ class DQNAgent:
         weights=torch.load(path,map_location='cpu',weights_only=True)
         if not isinstance(weights,dict) or set(weights)!=set(agent.online.state_dict()):
             raise ValueError('Incompatible DQN state_dict')
-        for name,tensor in weights.items():
-            if not isinstance(tensor,torch.Tensor) or tensor.shape!=agent.online.state_dict()[name].shape:
-                raise ValueError('DQN tensor shape mismatch')
-        agent.online.load_state_dict(weights,strict=True)
+        expected = agent.online.state_dict()
+        for name, tensor in weights.items():
+            if (not isinstance(tensor, torch.Tensor)
+                    or tensor.shape != expected[name].shape
+                    or tensor.dtype != expected[name].dtype):
+                raise ValueError('DQN tensor shape or dtype mismatch')
+            # Even tensors-only ZIPs can contain NaN/Inf values that would
+            # make greedy action selection invalid on a teammate's machine.
+            if not bool(torch.isfinite(tensor).all().item()):
+                raise ValueError('DQN weights contain non-finite values')
+        agent.online.load_state_dict(weights, strict=True)
         agent.target.load_state_dict(agent.online.state_dict())
         agent.online.eval()
         return agent

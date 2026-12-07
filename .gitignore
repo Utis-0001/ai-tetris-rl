@@ -6,6 +6,8 @@ data/
 
 # Outputs from future machine-learning experiments.
 training_outputs/
+training_imports/
+training_exports/
 models/
 *.pt
 *.pth

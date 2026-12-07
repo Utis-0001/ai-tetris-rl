@@ -1,3 +1,19 @@
+# AI Tetris V0.4.0 — 目前開發版（Stage 5.2）
+
+> **目前狀態：** 原版單人／雙人遊戲、Q-Learning、DQN、遊戲內 AI Training Lab、
+> 模型匯入／匯出／重播，以及可復原的模型封存。仍在 `feature/v040-rl` 開發分支，
+> 尚未正式合併 `main`、建立 V0.4.0 Tag。
+
+**第一次使用／要交給組員：** 先看 [TEAM_GUIDE.md](TEAM_GUIDE.md)，
+不需要 GitHub 權限，也不需要編輯 Python 程式。
+**版本檢查與待改善事項：** 見 [Stage 5 專案盤點](docs/review/stage5_project_review_20261207.md)。
+目前依專題需求**不提供 Checkpoint／Resume**；正式大量訓練前仍建議補上多 Seed 批次功能，並先測試完整訓練與匯出流程。
+
+以下 Stage 1～5 記錄是歷史開發文件，舊階段的「尚未加入 DQN」等描述
+僅代表當時版本，**不代表目前的 Stage 5 功能狀態**。
+
+---
+
 # AI Tetris V0.4.0 Stage 1 — English-only 遊戲介面
 
 本階段以 **V0.3.1** 為基礎，將遊戲介面改為 **僅英文顯示**，移除語言切換與中文翻譯；保留單人、雙人本機對戰、排行榜、獨立按鍵設定與既有遊戲規則。**尚未加入強化學習訓練、聯網功能或 EXE。**
@@ -367,3 +383,293 @@ Get-ChildItem .\training_outputs -Directory | ForEach-Object {
 ```
 
 請先人工檢查與另行備份，**本版本不提供清除指令**。未來組員輸出的訓練 ZIP 也需先完成驗證，才考慮整理本機副本。
+
+
+---
+
+## V0.4.0 Stage 4C (revised) — In-game Model Training Lab
+
+**This revision supersedes the earlier Stage 4C PATCH.** Start from the Stage 4B
+commit (`c9ccd95`) and apply **only the revised Stage 4C PATCH**. If you have
+already applied the earlier 4C files locally but have not committed them,
+copying the corresponding revised files over them is fine. Do not touch
+`data/`, `.git/`, `.venv/`, or existing `training_outputs/` results.
+
+The **Training Lab stays inside the original 1000x720 Pygame game window**.
+From the lobby choose `AI Training Lab`:
+
+1. **My Models**: On a first install, the list is empty. It does **not** import
+   previous Stage 3 experiment models or invent a default trained model. A
+   completed and verified Lab run is shown here after a successful training.
+2. **+ New Model**: Provide a human-readable model name (up to 40
+   characters) and select **Q-Learning** or **DQN**. This initially creates
+   a *configuration draft only*, not a trained model or file.
+3. **Q-Learning Parameters**: Adjust training/evaluation episodes, alpha,
+   gamma, epsilon start/end/decay, train/eval seeds, display speed, and preview
+   frequency. By default the normal B0 implementation is used *internally*;
+   **B0/B1/B2/Compare** belong only in **Advanced Q-Learning Strategy** and
+   are **not separate algorithms or the top-level model selection**.
+4. **Start Training**: A nonblocking, Pygame-free child trains a new model
+   and emits real board frames and per-episode progress. In-game preview
+   speed (0.5x–64x) affects display timing only, not game physics, rewards,
+   or Q-values. Closing the game terminates only its worker.
+5. **Results / My Models**: After successful completion, the newly created
+   run appears in My Models with the name chosen above. The same game window
+   can replay the saved model without modifying Q-values. Results include
+   model JSON, training/evaluation CSVs, summary, SHA-256 manifest, and
+   a return-to-teammate ZIP in a uniquely named `training_outputs/lab_*/`
+   folder. Results are *not* published from a cancelled run.
+
+**DQN is selectable but not trainable yet.** Its selection opens a clear
+"not implemented" notice; there are deliberately no pretend DQN training
+parameters or generated DQN files. Its architecture/hyperparameters will
+be added after the neural-network training backend is implemented. This
+version supports one or more independently created Q-Learning jobs; the
+saved model list displays the six newest valid completed Lab runs.
+
+**Model name versus algorithm versus experimental variant:**
+
+- Model name: editable label, e.g. `A1 Trial`, recorded in the saved
+  model JSON and ZIP summary. It is never used as a filesystem path.
+- Algorithm: `q_learning` currently; `dqn` is a future backend.
+- Experimental policy: advanced `B0`, `B1`, `B2`, `ALL` within Q-Learning.
+
+This version does not include checkpoint resume or training pause. Stop is
+confirmed with a second click; interruption may leave a hidden
+`.pending_lab_*/` staging directory. **Do not delete such data without first
+inspecting and backing it up.** Existing players' saves and old model results
+are never overwritten. The game neither needs network access nor GitHub
+credentials to train. Training results are excluded by `.gitignore` from
+GitHub push, so back up important model ZIP files independently.
+
+Windows verification:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe main.py
+```
+
+In the game use `AI Training Lab` → `+ New Model` → name the model `Q01`
+→ choose `Q-Learning` → `Next: Parameters` → train for 5 episodes and
+3 evaluation episodes with preview enabled. Confirm progress, results,
+model ZIP, and the newly named entry in `My Models`. Then return to New Model
+and choose DQN; verify it shows the not-yet-implemented warning and cannot
+start training. The planned GUI and Q-Learning backend are independently
+tested, but **actual Pygame/Windows interaction must be tested on the user's
+computer**, because Pygame was unavailable in the build environment.
+
+**Old training data:** preserve `stage3_ql_A1/` and `stage4a_diagnostic_A1/`
+as research baselines.  Older throwaway output (e.g. `stage2_random_seed42/`,
+`stage3_ql_A1_eval_new/`) may be archived and removed *manually only after*
+verifying a separate backup.  GitHub source pushes do not back up ignored
+`training_outputs/`.
+
+---
+
+## V0.4.0 Stage 4D — In-game model import / export / management
+
+**Prerequisite:** Stage 4C **ModelFirst** (the revised model-first version). If
+Stage 4C is already installed on the `feature/v040-rl` development branch,
+apply this **Stage 4D PATCH only**. Do not replace the entire project and do
+not touch `data/`, `.venv/`, `.git/`, or the old training outputs.
+
+In the same original Pygame `AI Training Lab` screen:
+
+- **My Models:** Shows up to 6 saved models per page with Prev / Next controls
+  (up to 1000 run entries); no model is inserted by default.
+- **Open → Export ZIP:** The completed model's **existing, validated** results
+  ZIP is copied into `training_exports/` under a unique filename. Existing
+  copies and original training results are not overwritten. Use **Open Export
+  Folder** to find the new ZIP in Windows Explorer.
+- **Import ZIP:** The in-game import screen lists ZIPs copied into
+  `training_imports/`. Click the corresponding Import button. Alternatively,
+  click **Browse ZIP** to choose the teammate's file with the Windows system
+  file picker; if that picker is unavailable, use **Open Import Folder** to
+  paste the file into the inbox. After successful import the model opens in
+  the same game window and supports read-only replay.
+- **Model details:** On the existing Results page, review training episodes,
+  seed, alpha/gamma, score, lines and reward. Results are not re-trained by an
+  import or an export. `B0` / `B1` / `B2` remain advanced *Q-Learning policy*
+  options, not model types. DQN remains unavailable until Stage 5.
+- **Safe exchange:** Only the **original ZIP automatically generated by the
+  Lab** is accepted (not a ZIP of the whole folder with another ZIP inside).
+  Each file is checked against the SHA-256 manifest and schema, with bounded
+  file count / sizes and safe filenames. Model JSON is validated by the
+  bounded Q-Learning loader; arbitrary Python objects are never unpickled.
+  Imported ZIPs and original model folders are **never overwritten**. Each
+  import gets a new `training_outputs/lab_import_*/` directory, plus a receipt.
+  Unsupported/tampered archives display an error instead of loading.
+- **Separation of data:** `training_imports/` and `training_exports/` are
+  ignored by Git, just like `training_outputs/`. `data/` is unrelated player
+  leaderboard/settings data and must not be deleted.
+
+### Windows verification
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe main.py
+```
+
+Test **AI Training Lab → My Models → q01 → Open → Export ZIP** and open the
+`training_exports/` folder. Then return to **My Models → Import ZIP**, browse
+for the ZIP just exported, and confirm `q01` is imported as an *additional*
+model. Press **Replay Model** and verify the game board updates without
+retraining. Finally ensure the original `q01`, Stage 3, Stage 4A and player
+`data/` files still exist. Do not commit or push until GUI validation on
+Windows passes; unit tests run in a separate Python environment without
+Pygame.
+
+### Training data retention reminder
+
+Keep `stage3_ql_A1/` and `stage4a_diagnostic_A1/` as research baselines.
+Preserve the first successful `q01` export as a **transfer/import smoke-test**
+for now; later its 5 training episodes are insufficient as a research model,
+so it can be archived and removed manually **only after** the import/export
+workflow and external backup have been verified. Stage 2/3 repeat test output
+can also be reviewed for later cleanup. **No data is automatically deleted.**
+
+---
+
+## V0.4.0 Stage 5 — DQN + in-game safe model removal
+
+This patch requires **Stage 4D** (Model-first Training Lab and model ZIP import/export).
+It does not modify `game.py`, `board.py`, `data/`, existing model ZIPs or the main
+single-player and two-player rules. Work only on `feature/v040-rl`; do not merge
+into `main` or make a `v0.4.0` tag until Windows tests pass.
+
+### Optional PyTorch install (Windows Python 3.14)
+
+Q-Learning continues to work **without** PyTorch. For DQN, install PyTorch
+in the **same** `.venv` used to run the game:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dqn.txt
+.\.venv\Scripts\python.exe -c "import torch; print('torch',torch.__version__,'CUDA',torch.cuda.is_available())"
+```
+
+The above uses pip's compatible wheel selection and is suitable for an initial
+CPU-based test. For NVIDIA GPU training, choose the Windows/Pip/CUDA build on
+https://pytorch.org/get-started/locally/ that matches the current driver/GPU,
+then run the shown installer in this same `.venv`. A CUDA-capable GPU is optional;
+if CUDA is not available, choose `CPU` or `AUTO` in the Training Lab. Large
+DQN experiments can consume substantially more CPU/GPU time and memory than
+Q-Learning. **Do not download random model checkpoints from untrusted sources.**
+
+### Inside the original Pygame window
+
+1. `python main.py` → **AI Training Lab** → **+ New Model**.
+2. Enter a name such as `D01`, select **DQN (Deep Q-Network)** → Parameters.
+3. First test: **Training episodes = 3**, **Test episodes = 2**, **Device = CPU**
+   (in Advanced DQN) and use normal defaults for the other parameters.
+4. **Start Training**. The real training process runs in a child process;
+   sampled real boards, loss, epsilon and training progress appear in the
+   **same game window**. Preview speed is not the simulation `frame_dt`.
+5. The completed run appears in **My Models**; you can **Replay Model**,
+   **Export ZIP** or **Import ZIP**. The DQN archive contains a tensor-only
+   PyTorch `state_dict` (`model_DQN.pt`), not executable Python code.
+6. The **Advanced DQN** page exposes Replay Buffer Size, Warmup Steps,
+   Target Update Frequency, Train Frequency, Hidden Units, and CPU/CUDA/AUTO.
+
+**DQN baseline details:** two-layer MLP with 436 features (occupied board,
+active piece, piece/hold/next encoding and numeric features), 8 action outputs,
+experience replay, target network, Adam, Huber TD loss and gradient clipping.
+The environment actions, reward scheme, evaluation protocol and fixed
+`frame_dt=0.1` are unchanged from Q-Learning. The Q-Learning state encoder is
+lossy and different; algorithm comparisons must acknowledge this. This is
+**standard DQN**, not Double DQN or Prioritized Replay. Truncated episodes
+allow target bootstrapping; genuine top-out stops target bootstrapping.
+
+This Stage 5 is infrastructure, **not a claim that DQN can already clear lines**.
+The first test should only establish successful training, saving, importing,
+replaying and data collection. Multi-seed learning results are for teammates
+once the Windows integration is accepted.
+
+### Delete Model (reversible)
+
+Open **My Models → select model → Delete Model**. A **second confirmation page**
+shows which saved model is selected. Clicking **CONFIRM ARCHIVE** moves that
+completed experiment folder to `training_outputs/.model_archive/`.
+The model disappears from My Models, but all its weights, CSV, original ZIP and
+metadata remain in that archive. **Archived Models → Restore** brings it back
+under a unique new run identifier. Training in progress cannot be removed.
+
+**Important:** This is a recoverable **soft delete**; it **does not save disk
+space**. It does not touch `data/`, your Stage 3 `stage3_ql_A1`, Stage 4A
+`stage4a_diagnostic_A1`, imported source ZIPs in `training_imports/`, or
+separately exported ZIPs in `training_exports/`. It also does not auto-delete
+anything or remove old records. After you back up research evidence externally,
+we can separately design an explicit permanent cleanup tool with a preview and
+confirmation. Do not manually delete the current `data/` directory.
+
+### Windows acceptance checks
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe main.py
+```
+
+Please test: (1) create/short-train a DQN, (2) export, import and replay its ZIP,
+(3) delete a **test** model, (4) verify it is absent from My Models, (5)
+restore it from Archived Models, and (6) verify that existing Q-Learning model
+`q01` and regular single/two-player modes still work. All model output remains
+in ignored `training_outputs/`; GitHub code pushes do **not** back up those
+models. Review the Git diff before any commit; do not push or tag prematurely.
+
+### Training data retention reminder
+
+Keep `stage3_ql_A1/` and `stage4a_diagnostic_A1/` as research evidence. The
+5-episode `q01` and newly created `D01` are smoke tests: after verifying
+separate external backups and the new import/export workflow, redundant test
+ZIP copies may be archived and considered for future cleanup. **Nothing is
+permanently deleted by this release.**
+
+## V0.4.0 Stage 5.1 — Architecture and Training Reliability
+
+This release is an **incremental patch over the validated Stage 5 Maintenance version**.
+It does not change Tetris mechanics, the 8-action space, RewardConfig, or the
+existing Q-Learning/DQN model exchange schema.
+
+### Changes
+
+- **Compact DQN replay:** each board observation is stored as an incremental
+  NumPy `float32` vector, instead of hundreds of Python float objects.
+  For a 436-feature state this uses 1,744 bytes of numeric array payload
+  per state (excluding small Python/NumPy container overhead).
+- **Note:** Stage 5.1 briefly introduced checkpoint/resume; this was intentionally removed in Stage 5.2 based on the project owner's decision.
+- **Presentation separation:** `training_lab_ui.py` handles navigation and
+  model actions; `training_lab_views.py` renders the screens. The original
+  Pygame window and layout are retained.
+- **Shared publication:** Q-Learning and DQN now use `rl/lab_artifacts.py`
+  for the SHA-256 manifest and the exchange ZIP, retaining schema
+  `ai-tetris-lab-results-v1`.
+- **Experiment metadata:** model summaries now record Python, optional
+  torch/NumPy versions, encoder ID, reward configuration and action space.
+
+### Stage 5.2: launcher refresh and simplified training
+
+- **Resume and periodic checkpoints are disabled and removed.** New DQN runs
+  always begin at episode 1. A cancelled/crashed run is incomplete and is not
+  listed as a finished model. Its `.pending_lab_*` folder is not automatically
+  deleted; review it manually after backing up important data.
+- **No change** to the DQN learning algorithm, Q-Learning, Reward, game rules,
+  model export format or the archived-model Restore feature.
+- **Legacy compatibility:** DQN models produced by Stage 5.1 can still be
+  imported and replayed; the old `dqn_checkpoint_every` metadata is ignored
+  after validation. This does not allow resuming old training runs.
+- **Launcher:** `python launcher.py` checks/installs the base Pygame dependency
+  with permission and opens the game. `python launcher.py --install-dqn`
+  optionally installs PyTorch and NumPy for DQN with confirmation.
+  `python launcher.py --check` is read-only and checks environment readiness.
+- **Record:** `docs/decisions/2026-12-07_launcher_and_no_resume.md` documents
+  the user decision and how this affects teammates and old training data.
+- **Old models:** Retain `stage3_ql_A1/` and `stage4a_diagnostic_A1/` as
+  research baselines. Old Stage 5.1 checkpoint directories are not imported
+  or removed by this update.
+
+### Verification
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe launcher.py --check
+.\.venv\Scripts\python.exe main.py
+```

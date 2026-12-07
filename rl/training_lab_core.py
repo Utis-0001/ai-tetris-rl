@@ -198,7 +198,10 @@ class TrainingJob:
     def start(self):
         if self._proc is not None:
             raise RuntimeError('Training job already started')
-        if self.output_dir.exists() or (OUTPUT_ROOT / f'.pending_{self.run_id}').exists():
+        stage = OUTPUT_ROOT / f'.pending_{self.run_id}'
+        if self.output_dir.exists():
+            raise FileExistsError('Completed training run already exists')
+        if stage.exists():
             raise FileExistsError('Training run directory already exists')
         OUTPUT_ROOT.mkdir(exist_ok=True)
         cmd = [sys.executable, '-u', '-m', 'rl.training_lab_worker',

@@ -27,6 +27,7 @@ class App:
         self.capture=None; self.settings_scope='single'; self.name=''; self.composition=''; self.detail=None
         self.detail_scroll=0; self.elapsed=0; self.games=[]; self.controllers=[]; self.battle=None
         self.data_stats=None
+        self.lab=None
 
     def t(self,key,**values):return translate(key,**values)
     def text(self,t,x,y,**kw):self.ui.text(t,x,y,**kw)
@@ -43,6 +44,13 @@ class App:
         if subtitle: self.text(subtitle,W//2,90,color=MUTED,center=True)
     def lobby(self):
         pygame.key.stop_text_input(); self.mode='lobby'; self.capture=None; self.message=''
+
+    def open_training_lab(self):
+        # Same pygame window and App event loop; no separate training window.
+        from training_lab_ui import TrainingLabUI
+        self.lab=TrainingLabUI(self)
+        self.mode='training_lab'
+        self.message=''
     def start(self, battle=False):
         self.battle=Battle() if battle else None
         self.games=self.battle.games if battle else [Game()]
@@ -135,7 +143,12 @@ class App:
             self.message=self.t('data_error',error=error)
     def model(self,row): self.detail=row; self.detail_scroll=0; self.mode='detail'
     def event(self,e):
-        if e.type==pygame.QUIT: self.running=False; return
+        if e.type==pygame.QUIT:
+            if self.lab is not None:self.lab.close()
+            self.running=False
+            return
+        if self.mode=='training_lab' and self.lab is not None:
+            if self.lab.handle_event(e):return
         if e.type==pygame.WINDOWFOCUSLOST and self.mode=='play':self.pause();return
         if self.mode=='detail' and e.type==pygame.MOUSEWHEEL:
             self.detail_scroll=max(0,self.detail_scroll-e.y*3); return
@@ -174,6 +187,9 @@ class App:
             else:
                 for c,g in zip(self.controllers,self.games):c.keydown(k,g)
     def update(self,dt):
+        if self.mode=='training_lab' and self.lab is not None:
+            self.lab.update(dt)
+            return
         if self.mode!='play':return
         self.elapsed+=dt
         for c,g in zip(self.controllers,self.games):
@@ -222,8 +238,18 @@ class App:
         self.buttons=[];self.screen.fill(BG)
         if self.mode=='lobby':
             self.title('T E T R I S',self.t('project_subtitle'))
-            for i,(label,fn) in enumerate(((self.t('single_player'),lambda:self.start()),(self.t('two_players'),lambda:self.start(True)),(self.t('leaderboard_button'),lambda:self.show('scores')),(self.t('settings'),lambda:self.show('settings')),(self.t('data_management'),lambda:self.show('data')),(self.t('exit'),lambda:setattr(self,'running',False)))):
-                self.button(label,(320,132+i*79,360,58),fn)
+            choices=((self.t('single_player'),lambda:self.start()),
+                     (self.t('two_players'),lambda:self.start(True)),
+                     ('AI Training Lab',self.open_training_lab),
+                     (self.t('leaderboard_button'),lambda:self.show('scores')),
+                     (self.t('settings'),lambda:self.show('settings')),
+                     (self.t('data_management'),lambda:self.show('data')),
+                     (self.t('exit'),lambda:setattr(self,'running',False)))
+            for i,(label,fn) in enumerate(choices):
+                self.button(label,(320,132+i*72,360,54),fn)
+        elif self.mode=='training_lab' and self.lab is not None:
+            self.lab.draw()
+            return
         elif self.mode in ('play','pause'):self.draw_game()
         elif self.mode=='settings':
             self.title(self.t('settings_title'),self.t('settings_hint'))
@@ -320,7 +346,7 @@ class App:
 def main():
     pygame.init()
     try:
-        screen=pygame.display.set_mode((W,H));pygame.display.set_caption('AI Tetris V0.4.0 Stage 1')
+        screen=pygame.display.set_mode((W,H));pygame.display.set_caption('AI Tetris V0.4.0 - Training Lab')
         app=App(screen);clock=pygame.time.Clock()
         while app.running:
             dt=min(clock.tick(FPS)/1000,.1)

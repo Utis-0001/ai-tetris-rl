@@ -58,3 +58,19 @@ class DQNOptions:
 
     def epsilon_at(self, episode_idx:int)->float:
         return self.epsilon_start+(self.epsilon_end-self.epsilon_start)*min(1.,episode_idx/self.epsilon_decay_episodes)
+
+
+def dqn_options_from_saved(config: dict) -> DQNOptions:
+    """Read Stage 5.1 result metadata without re-enabling checkpoint/resume.
+
+    Only the legacy checkpoint interval is accepted and ignored. Other unknown
+    keys still fail validation, so imported model metadata remains constrained.
+    """
+    if not isinstance(config, dict):
+        raise ValueError('Saved DQN configuration must be an object')
+    values = dict(config)
+    if 'dqn_checkpoint_every' in values:
+        old = values.pop('dqn_checkpoint_every')
+        if type(old) is not int or not 1 <= old <= 10_000:
+            raise ValueError('Invalid legacy checkpoint interval')
+    return DQNOptions(**values)

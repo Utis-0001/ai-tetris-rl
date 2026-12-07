@@ -1,0 +1,6 @@
+# DQN dependencies; Q-Learning only requires requirements.txt.
+-r requirements.txt
+# PyTorch's NumPy interoperability can warn or fail without NumPy.
+numpy>=2.0,<3
+# Installation of a CUDA build should follow the official PyTorch selector.
+torch>=2.10,<3
