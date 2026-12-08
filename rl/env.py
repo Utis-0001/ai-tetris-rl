@@ -16,21 +16,29 @@ from dataclasses import dataclass
 from typing import Any
 
 from game import Game
+from piece_randomizer import DEFAULT_RANDOMIZER, SUPPORTED_RANDOMIZERS
+
+REWARD_VERSION = "lock-and-new-holes-v2"
+LEGACY_REWARD_VERSION = "line-clear-only-v1"
 
 ACTIONS = ("noop", "left", "right", "cw", "ccw", "down", "drop", "hold")
 
 
 @dataclass(frozen=True)
 class RewardConfig:
-    """Transparent Stage 2 baseline rewards; subject to Stage 3 experiments.
+    """Stage 5.5 reward: line clears, locked pieces and new holes.
 
-    The Tetris *game score* is kept separate from this RL reward.  The agent
-    gets positive reward only for clearing lines, not for moving or dropping.
+    The Tetris game SCORE is separate from this training reward.  The piece
+    bonus applies when the game actually locks a piece (not on soft-drop taps).
+    Only positive NET change in holes per step is penalized. Existing holes are
+    not repeatedly punished and removing holes does not earn a bonus.
     """
 
     step_penalty: float = -0.01
     invalid_action_penalty: float = -0.05
     game_over_penalty: float = -10.0
+    piece_lock_reward: float = 0.5
+    new_hole_penalty: float = -0.2
     line_clear_rewards: tuple[float, float, float, float, float] = (
         0.0, 10.0, 30.0, 50.0, 80.0
     )
@@ -42,11 +50,37 @@ class RewardConfig:
             self.step_penalty,
             self.invalid_action_penalty,
             self.game_over_penalty,
+            self.piece_lock_reward,
+            self.new_hole_penalty,
             *self.line_clear_rewards,
         )
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
                for value in values):
             raise ValueError("reward values must be finite numbers")
+
+    @classmethod
+    def legacy(cls) -> "RewardConfig":
+        """Original reward used by Stage 2 through Stage 5.4 experiments."""
+        return cls(piece_lock_reward=0.0, new_hole_penalty=0.0)
+
+
+def reward_for_saved_run(summary: dict[str, Any]) -> RewardConfig:
+    """Read versioned rewards for a completed Training Lab run (no mutation).
+
+    Old summaries have no reward_version, so they must use the old weights.
+    Unknown future versions fail closed rather than silently changing a replay.
+    """
+    if not isinstance(summary, dict):
+        raise ValueError('Invalid saved run summary')
+    runtime = summary.get('runtime') or {}
+    if not isinstance(runtime, dict):
+        raise ValueError('Invalid reward runtime metadata')
+    version = runtime.get('reward_version', LEGACY_REWARD_VERSION)
+    if version == REWARD_VERSION:
+        return RewardConfig()
+    if version == LEGACY_REWARD_VERSION:
+        return RewardConfig.legacy()
+    raise ValueError(f'Unsupported reward version: {version!r}')
 
 
 class TetrisEnv:
@@ -69,6 +103,7 @@ class TetrisEnv:
         frame_dt: float = 0.1,
         max_steps: int = 3000,
         rewards: RewardConfig | None = None,
+        piece_randomizer: str = DEFAULT_RANDOMIZER,
     ) -> None:
         if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
             raise ValueError("seed must be an integer or None")
@@ -79,11 +114,14 @@ class TetrisEnv:
         if rewards is not None and not isinstance(rewards, RewardConfig):
             raise TypeError("rewards must be a RewardConfig instance")
 
+        if piece_randomizer not in SUPPORTED_RANDOMIZERS:
+            raise ValueError("Unsupported piece_randomizer version")
         self.seed = seed
+        self.piece_randomizer = piece_randomizer
         self.frame_dt = float(frame_dt)
         self.max_steps = max_steps
         self.rewards = rewards if rewards is not None else RewardConfig()
-        self.game = Game(seed)
+        self.game = Game(seed, piece_randomizer=piece_randomizer)
         self.steps = 0
         self._finished = self.game.game_over
 
@@ -113,6 +151,7 @@ class TetrisEnv:
         before_lines = self.game.lines
         before_score = self.game.score
         before_pieces = self.game.pieces
+        before_holes = self.game.board.features()["holes"]
 
         result = self.game.act(action)
         # Game.act('drop') may return integer 0 on a successful drop that did
@@ -123,6 +162,9 @@ class TetrisEnv:
         self.steps += 1
 
         lines_cleared = self.game.lines - before_lines
+        pieces_locked = self.game.pieces - before_pieces
+        holes_after = self.game.board.features()["holes"]
+        new_holes = max(0, holes_after - before_holes)
         if not 0 <= lines_cleared <= 4:
             raise AssertionError("Unexpected number of lines cleared in a step")
         terminated = self.game.game_over
@@ -133,6 +175,8 @@ class TetrisEnv:
         if not valid_action:
             reward += self.rewards.invalid_action_penalty
         reward += self.rewards.line_clear_rewards[lines_cleared]
+        reward += self.rewards.piece_lock_reward * pieces_locked
+        reward += self.rewards.new_hole_penalty * new_holes
         if terminated:
             reward += self.rewards.game_over_penalty
 
@@ -140,7 +184,10 @@ class TetrisEnv:
             "action": action,
             "valid_action": valid_action,
             "lines_cleared": lines_cleared,
-            "pieces_locked": self.game.pieces - before_pieces,
+            "pieces_locked": pieces_locked,
+            "holes_before": before_holes,
+            "holes_after": holes_after,
+            "new_holes": new_holes,
             "score_delta": self.game.score - before_score,
             "episode_steps": self.steps,
         }

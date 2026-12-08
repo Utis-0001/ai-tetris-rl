@@ -14,7 +14,8 @@ from rl.run_q_learning import (
     TrainingOptions, _output_directory, evaluate_policy, export_evaluation,
     export_training, run_training, train_q_learning,
 )
-from rl.state_encoder import ENCODER_VERSION, STATE_FIELDS, encode_state, valid_state
+from rl.state_encoder import (ENCODER_VERSION, LEGACY_ENCODER_VERSION, STATE_FIELDS,
+                              encode_state, valid_state)
 
 
 class StateEncoderTests(unittest.TestCase):
@@ -33,8 +34,32 @@ class StateEncoderTests(unittest.TestCase):
                    aggregate_height=250, max_height=20, bumpiness=100,
                    hold_used=True)
         state = encode_state(obs)
-        self.assertEqual(state[1:], (0, 2, 3, 2, 3, 2, 2, 1))
+        self.assertEqual(state[1:], (0, 4, 3, 2, 3, 2, 2, 1))
         self.assertTrue(valid_state(state))
+
+    def test_even_five_by_five_position_bands(self):
+        observation = TetrisEnv(seed=12).observation()
+        for x in range(10):
+            for y in range(20):
+                state = encode_state({**observation, 'x': x, 'y': y})
+                self.assertEqual(state[1], x // 2, (x, y))
+                self.assertEqual(state[2], y // 4, (x, y))
+        # Spawn coordinates can be negative; the last band also clamps overflow.
+        self.assertEqual(encode_state({**observation, 'x': -2, 'y': -4})[1:3], (0, 0))
+        self.assertEqual(encode_state({**observation, 'x': 10, 'y': 20})[1:3], (4, 4))
+        self.assertEqual(ENCODER_VERSION, 'tetris-tabular-v2')
+
+    def test_legacy_encoder_keeps_original_band_boundaries(self):
+        observation = TetrisEnv(seed=12).observation()
+        observation = {**observation, 'x': 3, 'y': 10}
+        old = encode_state(observation, version=LEGACY_ENCODER_VERSION)
+        new = encode_state(observation)
+        self.assertEqual(old[1:3], (2, 1))
+        self.assertEqual(new[1:3], (1, 2))
+        self.assertTrue(valid_state(old, version=LEGACY_ENCODER_VERSION))
+        self.assertFalse(valid_state((*old[:2], 4, *old[3:]), version=LEGACY_ENCODER_VERSION))
+        with self.assertRaises(ValueError):
+            encode_state(observation, version='unknown-encoder')
 
     def test_invalid_data_and_states(self):
         obs = TetrisEnv(seed=1).observation()
@@ -137,6 +162,23 @@ class TabularAgentTests(unittest.TestCase):
             path.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaises(ValueError):
                 QLearningAgent.load(path)
+
+    def test_legacy_q_table_still_loads_and_uses_v1_during_evaluation(self):
+        agent = QLearningAgent(encoder_version=LEGACY_ENCODER_VERSION, seed=14)
+        obs = TetrisEnv(seed=9).observation()
+        old_state = encode_state(obs, version=LEGACY_ENCODER_VERSION)
+        agent.update(old_state, 'drop', 1.5, old_state, terminated=True)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'legacy_model.json'
+            agent.save(path, training_config={'episodes': 3})
+            loaded, config = QLearningAgent.load(path)
+            self.assertEqual(config, {'episodes': 3})
+            self.assertEqual(loaded.encoder_version, LEGACY_ENCODER_VERSION)
+            self.assertEqual(loaded.q_table, agent.q_table)
+            before = dict(loaded.q_table)
+            evaluate_policy(loaded, episodes=2, seed=200_001, max_steps=100)
+            self.assertEqual(loaded.q_table, before)
+            self.assertEqual(loaded.model_payload(training_config={})['encoder'], LEGACY_ENCODER_VERSION)
 
     def test_reject_unsafe_or_duplicate_model_rows(self):
         agent = QLearningAgent()

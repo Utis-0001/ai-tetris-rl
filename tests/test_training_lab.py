@@ -46,7 +46,7 @@ class TrainingLabConfigTests(unittest.TestCase):
 
     def test_invalid_ranges_and_seed_overlap(self):
         for kwargs in (
-            dict(policy='DQN'), dict(episodes=0), dict(episodes=10001),
+            dict(policy='DQN'), dict(episodes=0), dict(episodes=100001),
             dict(eval_episodes=0), dict(alpha=0), dict(gamma=1.5),
             dict(epsilon_start=0.2, epsilon_end=0.4), dict(speed=0.0),
             dict(speed=float('nan')), dict(watch_every=0),

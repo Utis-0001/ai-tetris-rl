@@ -34,7 +34,7 @@ def _csv(path,cols,rows):
         writer.writerows(rows)
 
 
-def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class):
+def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None):
     from .dqn_config import DQNOptions
     if not run_id.startswith('lab_') or not all(c.isalnum() or c=='_' for c in run_id):
         raise ValueError('Unsafe DQN run id')
@@ -56,12 +56,24 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class):
                    batch_size=opt.dqn_batch_size,warmup=opt.dqn_warmup,
                    target_update=opt.dqn_target_update,
                    train_frequency=opt.dqn_train_frequency,device=opt.dqn_device)
+    if parent is not None:
+        prior_opts = __import__('rl.dqn_config', fromlist=['dqn_options_from_saved']).dqn_options_from_saved(
+            parent.summary['training_config'])
+        if opt.dqn_hidden_size != prior_opts.dqn_hidden_size:
+            raise ValueError('DQN hidden layer size must match parent model')
+        saved = DQNAgent.load(parent.model_file, hidden_size=opt.dqn_hidden_size, device='cpu')
+        # Warm start ONLY neural weights. Adam moments, replay and RNG reset.
+        agent.online.load_state_dict(saved.online.state_dict())
+        agent.target.load_state_dict(saved.online.state_dict())
+        agent.online.train()
     train=[]
     emit('started',variants=['DQN'],episodes_per_policy=opt.episodes,
          total_train_episodes=opt.episodes,completed=0)
     emit('phase',phase='train',policy='DQN',message=f'Training DQN on {agent.device}')
     viewer=frame_stream_class(settings.speed,frame_dt=opt.frame_dt) if settings.visualize else None
-    env=TetrisEnv(frame_dt=opt.frame_dt,max_steps=opt.max_steps)
+    env=TetrisEnv(frame_dt=opt.frame_dt,max_steps=opt.max_steps,
+                  **({'rewards':parent.reward} if parent else {}),
+                  **({'piece_randomizer':parent.piece_randomizer} if parent else {}))
     for i in range(opt.episodes):
         seed=opt.seed+i
         obs,_=env.reset(seed=seed)
@@ -81,7 +93,8 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class):
             obs=next_obs
             total+=reward
             if terminated or truncated:
-                row=_episode_summary(episode=i+1,seed=seed,env=env,reward=total,
+                row=_episode_summary(episode=(parent.prior_episodes if parent else 0)+i+1,
+                                     seed=seed,env=env,reward=total,
                                      terminated=terminated,truncated=truncated)
                 row.update(epsilon=round(epsilon,6),gradient_updates=agent.updates,
                            replay_size=len(agent.replay),
@@ -133,17 +146,26 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class):
     _csv(stage/'train_episodes_DQN.csv',TRAIN_COLUMNS,train)
     _csv(stage/'evaluation_episodes.csv',EPISODE_FIELDS,eval_rows)
     _csv(stage/'action_counts.csv',ACTION_FIELDS,action_rows)
+    runtime = training_provenance(algorithm='dqn',encoder=DQN_ENCODER)
+    if parent is not None:
+        from .env import LEGACY_REWARD_VERSION
+        runtime['reward_version'] = (parent.summary.get('runtime') or {}).get('reward_version', LEGACY_REWARD_VERSION)
+        runtime['reward_config'] = asdict(parent.reward)
+        runtime['piece_randomizer'] = parent.piece_randomizer
     summary=dict(experiment='tetris-stage5-dqn-v1',
                  interface='in_game_training_lab_v1',algorithm='deep_q_network',
-                 encoder=DQN_ENCODER,mode='train',variants=['DQN'],
+                 encoder=DQN_ENCODER,mode='continue' if parent else 'train',variants=['DQN'],
                  training_config=asdict(opt),lab_config=asdict(settings),
                  train_results={'DQN':_metrics(train)},results={'DQN':eval_metrics},
                  neural_network=dict(type='mlp',input_features=436,
                                      hidden_size=opt.dqn_hidden_size,actions=len(ACTIONS)),
                  model_format='torch_state_dict_weights_only',
                  device_used=agent.device,gradient_updates=agent.updates,
-                 runtime=training_provenance(algorithm='dqn',encoder=DQN_ENCODER),
+                 runtime=runtime,
                  interpretation='independent_dqn_training_same_tetris_reward_and_action_space')
+    if parent is not None:
+        summary['continuation'] = parent.lineage(opt.episodes)
+        summary['warm_start'] = 'weights only; fresh optimizer, replay buffer and RNG'
     (stage/'summary.json').write_text(json.dumps(summary,indent=2,ensure_ascii=False,
                                                   allow_nan=False)+'\n',encoding='utf-8')
     publish_run(stage,final,run_id)

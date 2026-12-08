@@ -62,6 +62,30 @@ class LabArchiveTests(unittest.TestCase):
         self.assertEqual(exported.read_bytes(), self.archive.read_bytes())
         self.assertEqual(hashlib.sha256(self.archive.read_bytes()).digest(), before)
 
+    def test_legacy_q_learning_zip_import_keeps_v1_encoder(self):
+        from rl.q_learning import QLearningAgent
+        from rl.state_encoder import LEGACY_ENCODER_VERSION
+        with zipfile.ZipFile(self.archive) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        model = json.loads(parts['model_B0.json'])
+        model['encoder'] = LEGACY_ENCODER_VERSION
+        # This isolated test checks old-format import, not an actual retrain.
+        model['q_table'] = []
+        parts['model_B0.json'] = json.dumps(model).encode('utf-8')
+        summary = json.loads(parts['summary.json'])
+        summary['encoder'] = LEGACY_ENCODER_VERSION
+        parts['summary.json'] = json.dumps(summary).encode('utf-8')
+        manifest = json.loads(parts['manifest.json'])
+        manifest['sha256'] = {name: hashlib.sha256(data).hexdigest()
+                              for name, data in parts.items() if name != 'manifest.json'}
+        parts['manifest.json'] = json.dumps(manifest).encode('utf-8')
+        archive = self.zip_rewrite(replace=parts)
+        imported = import_lab_zip(archive, root=self.root)
+        loaded, _ = QLearningAgent.load(imported / 'model_B0.json')
+        self.assertEqual(loaded.encoder_version, LEGACY_ENCODER_VERSION)
+        self.assertEqual(json.loads((imported / 'summary.json').read_text())['encoder'],
+                         LEGACY_ENCODER_VERSION)
+
     def test_duplicate_import_and_export_never_overwrite(self):
         first = import_lab_zip(self.archive, root=self.root)
         second = import_lab_zip(self.archive, root=self.root)

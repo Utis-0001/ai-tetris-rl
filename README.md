@@ -1,8 +1,19 @@
-# AI Tetris V0.4.0 — 目前開發版（Stage 5.2）
+# AI Tetris V0.4.0 — 目前開發版（Stage 5.5，待本機驗收）
 
 > **目前狀態：** 原版單人／雙人遊戲、Q-Learning、DQN、遊戲內 AI Training Lab、
 > 模型匯入／匯出／重播，以及可復原的模型封存。仍在 `feature/v040-rl` 開發分支，
 > 尚未正式合併 `main`、建立 V0.4.0 Tag。
+
+**Stage 5.4 — History-weighted piece randomizer:** The default generator uses seeded,
+weighted sampling with replacement. It softly reduces immediate repeats and
+short repeating patterns, without enforcing seven-bag distribution or banning
+any shape. Previous Training Lab models use their original `uniform-v1`
+generator on replay; new runs record `history-weighted-v2` in `runtime` metadata.
+This changes the piece distribution, so Stage 5.4 results should be compared
+against new baselines under the same randomizer, not directly against historical
+Stage 3–5.3 results. See [ADR-006](docs/decisions/2026-12-08_piece_randomizer.md).
+
+**Stage 5.3 修正版：** Q-Learning 的 State Encoder 使用 `tetris-tabular-v2`，X 以每兩欄、Y 以每四列平均切成五組；舊 `v1` 模型仍按照舊分組重播。**Training episodes 上限由 10,000 提高到 100,000（Q-Learning 與 DQN）；原先誤加入的 `Total training steps` 整次動作步數上限已移除**。每回合仍維持最多 3,000 步。B0/B1/B2 Compare 每種策略各自訓練指定 Episodes。Launcher 保留 `--setup-only`、`--verify` 及初次安裝引導。詳見 [ADR-003](docs/decisions/2026-12-08_equal_xy_bands.md)、[ADR-004](docs/decisions/2026-12-08_training_budget_launcher.md)（歷史紀錄）及 [ADR-005](docs/decisions/2026-12-08_episode_cap_correction.md)。
 
 **第一次使用／要交給組員：** 先看 [TEAM_GUIDE.md](TEAM_GUIDE.md)，
 不需要 GitHub 權限，也不需要編輯 Python 程式。
@@ -160,7 +171,7 @@ while not finished:
 
 動作固定為：`noop`, `left`, `right`, `cw`, `ccw`, `down`, `drop`, `hold`。AI 透過現有 `Game.act()` 控制方塊，**不允許傳送落點或跳過既有碰撞規則**。每一步都推進重力／鎖定時間；不合法操作會被扣分。原本遊戲的「純隨機、允許重複」方塊生成邏輯保留。
 
-### Stage 2 的暫定 Reward
+### Stage 2 的暫定 Reward（歷史版本；目前使用 Stage 5.5 的新獎勵）
 
 | 事件 | 額外獎勵 |
 | --- | ---: |
@@ -673,3 +684,83 @@ existing Q-Learning/DQN model exchange schema.
 .\.venv\Scripts\python.exe launcher.py --check
 .\.venv\Scripts\python.exe main.py
 ```
+
+## Stage 5.5 — Reward shaping (experimental)
+
+New Q-Learning and DQN Training Lab runs share the following reward settings:
+
+- Each action: `-0.01`; an invalid action adds `-0.05`.
+- Clear 1/2/3/4 lines: `+10/+30/+50/+80`.
+- Top-out: `-10`.
+- **Each actually locked piece: `+0.5`**, whether by hard drop or automatic lock.
+- **Each net newly created hole: `-0.2`**; `new_holes=max(0, holes_after-holes_before)` per step. Existing holes are NOT repeatedly penalized and removing a hole gives no bonus.
+
+The game score is unchanged. `runtime.reward_version` in new `summary.json` is `lock-and-new-holes-v2`. Replaying earlier models without that tag uses the original `line-clear-only-v1` reward. Old experimental CSVs and saved model files are not rewritten. Reward totals across versions are not directly comparable: use held-out clear-line metrics, score and holes. See `docs/decisions/2026-12-08_reward_lock_and_holes.md`.
+
+
+## Stage 5.6 — In-game Training Analytics (read-only)
+
+After a run completes (or after opening an imported/saved model):
+
+`AI Training Lab → My Models → Open → Analytics`
+
+- **Learning Curves**: select the training/evaluation phase, B0/B1/B2/DQN model,
+  and episode metric (reward, score, lines, epsilon, steps; DQN mean loss;
+  Q-Learning unique states). Curves are rendered directly in Pygame, with
+  **no Matplotlib or extra runtime dependency**. For runs longer than 320
+  episodes, plotted points are bucket means; original CSV values stay intact.
+- **Actions**: evaluation-only relative usage of the 8 actions, plus invalid
+  counts. Counts are not mislabeled as training action frequencies.
+- **Q-Table**: for Q-Learning only, read saved `model_B0/B1/B2.json` and display
+  encoder version, number of saved states, Q updates, Q-value distribution,
+  State rows, best actions and all eight Q-values of the selected row. Filter
+  by piece, switch sort order, and page through rows. **DQN has no Q-Table.**
+  Optional `Export Q-Table CSV` makes a fresh file in `training_exports/`.
+- **Run Details**: existing immutable run metadata, training parameters and
+  held-out evaluation summary. During training a compact recent Reward trend
+  is rendered from received progress events; it does not change training.
+
+Analytics loads completed artifact data on demand with file-size limits,
+path/symlink checks, finite numeric validation, and a GUI cache. It does not
+alter learning, the reward configuration, model weights, existing run folders,
+or the `ai-tetris-lab-results-v1` ZIP schema. No training/model results are
+written to GitHub. Do not compare raw Reward totals between different Reward
+versions. See `docs/decisions/2026-12-08_training_analytics.md`.
+
+## Stage 5.6.2 — Q-Table heatmap and additional training
+
+`My Models → Open → Analytics → Q-Table` shows a **5-row × 3-action** heatmap
+(movement/rotation/placement action-group switch) inspired by a traditional
+state-by-action Q-Table. Each matrix fixes every State feature except the
+horizontal X Band. Saved numerical Q-values appear in color-coded cells;
+unsaved states are marked **not saved**. This is a non-destructive view.
+
+`My Models → Open → Continue Training` is available for a completed run.
+Choose a policy if the Q-Learning run contains multiple policies, adjust
+**additional episodes** and other training parameters, and start. The
+completed parent model stays intact; a newly named run and ZIP are created.
+
+- Q-Learning starts with the saved Q-Table and adds further Q-updates.
+- DQN starts with the saved network **weights only**. Optimizer momentum,
+  replay data and training RNG are initialized anew. This is **not** full
+  checkpoint/Resume of a crashed training job.
+- `summary.json.continuation` records the parent run, parent SHA-256 and
+  cumulative episode count. Each new CSV contains only that added session,
+  with cumulative episode numbers. Existing ZIP import format is unchanged.
+- The parent's State Encoder, Reward and piece randomizer rules are retained.
+  This prevents accidental changes to the original experiment conditions.
+
+See `docs/decisions/2026-12-08_qtable_matrix_and_continued_training.md`.
+
+### Validate after applying over Stage 5.2
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -q
+.\.venv\Scripts\python.exe launcher.py --verify
+.\.venv\Scripts\python.exe main.py
+```
+
+Use one small Q-Learning run (2–3 episodes), extend it by two episodes, open
+both results in My Models and verify the parent stayed unchanged. Repeat with
+DQN after optional PyTorch dependencies are installed. Imported/archived
+models must not be deleted or overwritten to test this feature.

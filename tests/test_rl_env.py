@@ -59,7 +59,7 @@ class TetrisEnvTests(unittest.TestCase):
         _, reward, _, _, info = env.step("drop")
         self.assertTrue(info["valid_action"])
         self.assertEqual(info["pieces_locked"], 1)
-        self.assertAlmostEqual(reward, -0.01)
+        self.assertAlmostEqual(reward, 0.49 + env.rewards.new_hole_penalty * info['new_holes'])
 
     def test_line_clear_reward_and_score_separation(self):
         env = TetrisEnv(seed=2)
@@ -74,7 +74,7 @@ class TetrisEnvTests(unittest.TestCase):
         self.assertEqual(obs["lines"], 1)
         self.assertFalse(terminated)
         self.assertFalse(truncated)
-        self.assertEqual(reward, 9.99)
+        self.assertAlmostEqual(reward, 10.49 + env.rewards.new_hole_penalty * info['new_holes'])
         self.assertGreater(info["score_delta"], 100)
 
     def test_topout_terminates_and_blocks_next_step(self):

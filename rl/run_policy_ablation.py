@@ -53,7 +53,8 @@ def _guard_eval_seeds(options: TrainingOptions, seed: int, episodes: int,
 def evaluate_variant(agent: QLearningAgent, options: TrainingOptions, *,
                      variant: str, episodes: int, seed: int,
                      protect_prior_eval: bool = True,
-                     viewer: Visualizer | None = None, watch_episodes: int = 1):
+                     viewer: Visualizer | None = None, watch_episodes: int = 1,
+                     rewards=None, piece_randomizer=None):
     """Read-only evaluation; one policy per fixed set of held-out seeds."""
     if variant not in POLICIES:
         raise ValueError('Unknown policy variant')
@@ -62,7 +63,9 @@ def evaluate_variant(agent: QLearningAgent, options: TrainingOptions, *,
     before_table = {key: values[:] for key, values in agent.q_table.items()}
     before_updates = agent.updates
     before_rng = agent.rng.getstate()
-    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt)
+    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt,
+                    **({'rewards': rewards} if rewards is not None else {}),
+                    **({'piece_randomizer': piece_randomizer} if piece_randomizer else {}))
     episode_rows: list[dict[str, Any]] = []
     actions: Counter[str] = Counter()
     invalid: Counter[str] = Counter()
@@ -73,7 +76,7 @@ def evaluate_variant(agent: QLearningAgent, options: TrainingOptions, *,
         rng = random.Random(seed + 20_000_000 + index)
         tracker = EpisodeTracker(policy='q_learning', rewards=env.rewards)
         while True:
-            state = encode_state(obs)
+            state = encode_state(obs, version=agent.encoder_version)
             values = agent._values(state)
             eligible = legal_actions(env.game) if variant == 'B2' else ACTIONS
             max_value = max(values[ACTIONS.index(a)] for a in eligible)
@@ -118,7 +121,8 @@ def evaluate_variant(agent: QLearningAgent, options: TrainingOptions, *,
 
 def train_variant(options: TrainingOptions, *, variant: str,
                   viewer: Visualizer | None = None, watch_every: int = 50,
-                  on_episode=None):
+                  on_episode=None, initial_agent=None,
+                  rewards=None, piece_randomizer=None, episode_offset=0):
     """Train from scratch with one controlled policy intervention.
 
     B0 calls original Stage 3 choose_action/update, so it should reproduce
@@ -129,9 +133,15 @@ def train_variant(options: TrainingOptions, *, variant: str,
         raise ValueError('Unknown policy variant')
     if type(watch_every) is not int or watch_every < 1:
         raise ValueError('watch_every must be a positive integer')
-    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt)
-    agent = QLearningAgent(alpha=options.alpha, gamma=options.gamma,
-                           seed=options.seed + 10_000_000)
+    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt,
+                    **({'rewards': rewards} if rewards is not None else {}),
+                    **({'piece_randomizer': piece_randomizer} if piece_randomizer else {}))
+    agent = initial_agent if initial_agent is not None else QLearningAgent(
+        alpha=options.alpha, gamma=options.gamma, seed=options.seed + 10_000_000)
+    if initial_agent is not None:
+        # Finished models do not store RNG state; warm-start from a fresh seed.
+        agent.alpha, agent.gamma = options.alpha, options.gamma
+        agent.rng = random.Random(options.seed + 10_000_000)
     rows: list[dict[str, Any]] = []
     for index in range(options.episodes):
         env_seed = options.seed + index
@@ -139,7 +149,7 @@ def train_variant(options: TrainingOptions, *, variant: str,
         obs, _ = env.reset(seed=env_seed)
         total_reward = 0.0
         while True:
-            state = encode_state(obs)
+            state = encode_state(obs, version=agent.encoder_version)
             action = choose_policy_action(agent, state, policy=variant,
                                           epsilon=epsilon, game=env.game)
             obs, reward, terminated, truncated, _ = env.step(action)
@@ -149,11 +159,12 @@ def train_variant(options: TrainingOptions, *, variant: str,
             # B2 also changes the TD target to maximize only over legal actions.
             legal_next = (legal_actions(env.game) if variant == 'B2' and not terminated
                           else None)
-            agent.update(state, action, reward, encode_state(obs),
+            agent.update(state, action, reward,
+                         encode_state(obs, version=agent.encoder_version),
                          terminated=terminated, next_allowed_actions=legal_next)
             total_reward += reward
             if terminated or truncated:
-                row = _episode_summary(episode=index + 1, seed=env_seed, env=env,
+                row = _episode_summary(episode=episode_offset + index + 1, seed=env_seed, env=env,
                                        reward=total_reward, terminated=terminated,
                                        truncated=truncated)
                 row.update(epsilon=round(epsilon, 6),
@@ -162,7 +173,8 @@ def train_variant(options: TrainingOptions, *, variant: str,
                 if on_episode is not None:
                     on_episode(variant, index + 1, row, len(agent.q_table))
                 break
-    return agent, rows, _metrics(rows)
+    result = _metrics(rows)
+    return agent, rows, result
 
 
 def compare_existing_model(agent: QLearningAgent, options: TrainingOptions, *,
@@ -322,7 +334,7 @@ def main() -> None:
                 metrics = {saved_variant: result}
             summary = {
                 'experiment': STAGE4B_VERSION, 'mode': args.mode,
-                'encoder': ENCODER_VERSION, 'model_filename': model_path.name,
+                'encoder': agent.encoder_version, 'model_filename': model_path.name,
                 'training_config': asdict(options),
                 'evaluation_seed': args.eval_seed,
                 'episodes_per_policy': args.episodes if args.mode == 'replay' else args.eval_episodes,
@@ -342,8 +354,8 @@ def main() -> None:
                 epsilon_start=args.epsilon_start, epsilon_end=args.epsilon_end,
                 epsilon_decay_episodes=args.epsilon_decay_episodes,
                 max_steps=args.max_steps, frame_dt=args.frame_dt)
-            if options.episodes > 10_000:
-                raise ValueError('Stage 4B train mode caps episodes per policy at 10000')
+            if options.episodes > 100_000:
+                raise ValueError('Training episodes must be 1..100000 per policy')
             if args.visualize:
                 from .visualizer import Visualizer
                 viewer = Visualizer(speed=args.speed, frame_dt=options.frame_dt)

@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .q_learning import MAX_MODEL_BYTES, QLearningAgent
-from .state_encoder import ENCODER_VERSION
+from .state_encoder import SUPPORTED_ENCODERS
 from .training_lab_core import OUTPUT_ROOT, ROOT, validate_model_name
 
 EXPORT_ROOT = ROOT / 'training_exports'
@@ -96,7 +96,7 @@ def read_verified_archive(source: str | Path) -> tuple[dict[str, bytes], dict]:
         from .dqn_config import DQN_ENCODER
         if summary.get('encoder') != DQN_ENCODER:
             raise ValueError('Unsupported DQN state encoder')
-    elif summary.get('algorithm') != 'tabular_q_learning' or summary.get('encoder') != ENCODER_VERSION:
+    elif summary.get('algorithm') != 'tabular_q_learning' or summary.get('encoder') not in SUPPORTED_ENCODERS:
         raise ValueError('Unsupported algorithm or state encoder')
     config = summary.get('lab_config')
     if not isinstance(config, dict) or config.get('algorithm') != ('dqn' if is_dqn else 'q_learning'):
@@ -142,10 +142,11 @@ def _verify_models(folder: Path, summary: dict) -> None:
         return
     for variant in summary['variants']:
         try:
-            _, config = QLearningAgent.load(folder / f'model_{variant}.json')
+            agent, config = QLearningAgent.load(folder / f'model_{variant}.json')
         except (OSError, ValueError, TypeError, KeyError, UnicodeError) as exc:
             raise ValueError(f'Incompatible Q-Learning model {variant}: {exc}') from exc
-        if (config.get('policy_variant') != variant
+        if (agent.encoder_version != summary['encoder']
+                or config.get('policy_variant') != variant
                 or config.get('algorithm') != 'q_learning'
                 or config.get('model_name') != summary['lab_config']['model_name']):
             raise ValueError(f'Model metadata does not match summary: {variant}')

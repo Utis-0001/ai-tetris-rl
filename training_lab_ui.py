@@ -21,6 +21,7 @@ from rl.lab_archives import (IMPORT_INBOX, EXPORT_ROOT, import_lab_zip,
                              export_lab_zip)
 from rl.model_archive import archive_model, archived_models, restore_model
 from training_lab_views import TrainingLabViews, ACCENT, GOLD
+from training_analytics_views import TrainingAnalyticsViews
 
 def game_snapshot(game, *, policy: str, phase: str, episode: int,
                   action: str, epsilon: float = 0.0) -> dict:
@@ -37,12 +38,12 @@ def game_snapshot(game, *, policy: str, phase: str, episode: int,
     }
 
 
-class TrainingLabUI(TrainingLabViews):
+class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
     def __init__(self, app):
         self.app = app
         settings = LabSettings()
         self.values = {k: str(v) for k, v in asdict(settings).items()
-                       if k not in ('policy', 'visualize', 'algorithm', 'model_name')}
+                       if k not in ('policy', 'visualize', 'algorithm', 'model_name', 'parent_run_id', 'parent_variant')}
         self.policy = settings.policy  # Advanced experiment strategy, not a model type.
         self.advanced = False
         self.setup_page = 'library'  # No model is selected or created at startup.
@@ -70,6 +71,20 @@ class TrainingLabUI(TrainingLabViews):
         self.replay_policy = None
         self.replay_seed = None
         self.replay_accumulator = 0.0
+        self.analytics_cache = {}
+        self.live_rewards = []
+        self.analytics_tab = 'curves'
+        self.analytics_phase = 'train'
+        self.analytics_metric = 'total_reward'
+        self.analytics_variant = 'B0'
+        self.analytics_page = 0
+        self.analytics_selected = 0
+        self.analytics_sort = 'magnitude'
+        self.analytics_piece_filter = None
+        self.analytics_nonzero_only = True
+        self.analytics_action_group = 0
+        self.continue_parent_run = None
+        self.continue_parent_variant = None
 
     def _text(self, text, x, y, *, color=TEXT, small=False, center=False):
         font = self.app.ui.small if small else self.app.ui.font
@@ -124,6 +139,19 @@ class TrainingLabUI(TrainingLabViews):
                 elif self.active_field != 'model_name' and event.unicode in '-+.0123456789' and event.unicode:
                     self.values[self.active_field] = (self.values[self.active_field] + event.unicode)[:18]
                 return True
+            if self.status == 'analytics' and self.analytics_tab == 'qtable':
+                if event.key in (pygame.K_LEFT, pygame.K_PAGEUP):
+                    self._analytics_turn_page(-1)
+                    return True
+                if event.key in (pygame.K_RIGHT, pygame.K_PAGEDOWN):
+                    self._analytics_turn_page(1)
+                    return True
+                if event.key == pygame.K_UP:
+                    self.analytics_selected = max(0, self.analytics_selected - 1)
+                    return True
+                if event.key == pygame.K_DOWN:
+                    self.analytics_selected = min(4, self.analytics_selected + 1)
+                    return True
             if event.key == pygame.K_ESCAPE:
                 if self.status == 'running':
                     self.info = 'Training active. Stop it explicitly before returning to Lobby.'
@@ -133,6 +161,8 @@ class TrainingLabUI(TrainingLabViews):
                     self.back_setup()
                 elif self.status == 'confirm_delete':
                     self.cancel_delete()
+                elif self.status == 'analytics':
+                    self.close_analytics()
                 else:
                     self.back()
                 return True
@@ -141,12 +171,14 @@ class TrainingLabUI(TrainingLabViews):
     def create_new_model(self):
         """Create an unsaved configuration draft, not a trained model file."""
         self.setup_page = 'new'
+        self.continue_parent_run = None
+        self.continue_parent_variant = None
         self.model_name = ''
         self.algorithm = None
         self.policy = 'B0'
         self.advanced = False
         self.values = {k: str(v) for k, v in asdict(LabSettings()).items()
-                       if k not in ('policy', 'visualize', 'algorithm', 'model_name')}
+                       if k not in ('policy', 'visualize', 'algorithm', 'model_name', 'parent_run_id', 'parent_variant')}
         self.visualize = True
         self.err = ''
         self.info = ''
@@ -192,14 +224,181 @@ class TrainingLabUI(TrainingLabViews):
                 raise ValueError('The saved model is not in the verified result list')
             summary = json.loads((folder / 'summary.json').read_text(encoding='utf-8'))
             self.result_dir = folder
+            self.continue_parent_run = None
+            self.continue_parent_variant = None
             self.summary = summary
             self.model_name = summary.get('lab_config', {}).get('model_name', '')
             self.algorithm = summary.get('lab_config', {}).get('algorithm', 'q_learning')
             self.status = 'done'
+            self.analytics_cache = {}
             self.info = f'Loaded {folder.name}'
             self.err = ''
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             self.err = f'Cannot load saved result: {exc}'
+
+    def request_continue_training(self):
+        """Choose one saved policy; never modify the completed parent run."""
+        if self.status != 'done' or self.result_dir is None or self.summary is None:
+            self.err = 'Open a completed model to train it further.'
+            return
+        if self.job is not None and self.job.active:
+            self.err = 'Cannot extend a model during training.'
+            return
+        variants = [v for v in self.summary.get('variants', [])
+                    if v in ('B0', 'B1', 'B2', 'DQN')]
+        if len(variants) == 1:
+            self.choose_continuation_variant(variants[0])
+        elif variants:
+            self.status = 'continue_choose'
+            self.err = ''
+
+    def choose_continuation_variant(self, variant):
+        if (self.result_dir is None or self.summary is None
+                or variant not in self.summary.get('variants', [])):
+            self.err = 'Invalid saved model selection.'
+            return
+        try:
+            from rl.continued_training import load_parent
+            cfg = self.summary.get('lab_config', {})
+            parent = load_parent(self.result_dir.name, variant,
+                                 cfg.get('algorithm'), cfg.get('model_name'))
+            defaults = LabSettings()
+            self.values = {k: str(v) for k, v in asdict(defaults).items()
+                           if k not in ('policy', 'visualize', 'algorithm', 'model_name',
+                                        'parent_run_id', 'parent_variant')}
+            for key in self.values:
+                if key in cfg and cfg[key] is not None:
+                    self.values[key] = str(cfg[key])
+            # These are ADDITIONAL episodes, not the cumulative parent count.
+            self.values['episodes'] = '200'
+            prior_cfg = parent.summary['training_config']
+            self.values['seed'] = str(int(prior_cfg['seed']) + int(prior_cfg['episodes']))
+            self.values['eval_seed'] = str(prior_cfg['eval_seed'])
+            self.values['epsilon_start'] = str(prior_cfg['epsilon_end'])
+            self.values['epsilon_end'] = str(prior_cfg['epsilon_end'])
+            self.continue_parent_run = self.result_dir.name
+            self.continue_parent_variant = variant
+            self.algorithm = cfg['algorithm']
+            self.model_name = cfg['model_name']
+            self.policy = variant if variant != 'DQN' else 'B0'
+            self.advanced = self.algorithm == 'q_learning' and variant != 'B0'
+            self.visualize = bool(cfg.get('visualize', True))
+            self.status = 'setup'
+            self.setup_page = 'parameters'
+            self._focus()
+            self.err = ''
+            self.info = (f'Continue {self.model_name} / {variant}: '
+                         f'{parent.prior_episodes:,} completed + 200 new episodes. '
+                         'Original model stays unchanged.')
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            self.err = f'Cannot continue model: {exc}'
+
+    def cancel_continuation_choice(self):
+        self.status = 'done'
+        self.err = ''
+
+    def export_qtable_data(self):
+        if self.status != 'analytics' or self.result_dir is None:
+            return
+        if self.analytics_variant == 'DQN':
+            self.err = 'Only Q-Learning has a Q-Table.'
+            return
+        try:
+            from rl.lab_analytics import export_qtable_csv
+            result = export_qtable_csv(self.result_dir, self.analytics_variant,
+                                       destination=EXPORT_ROOT)
+            self.err = ''
+            self.info = f'Q-Table exported: training_exports/{result.name}'
+        except (ValueError, OSError, TypeError, RuntimeError) as exc:
+            self.err = f'Q-Table CSV export failed: {exc}'
+
+    def open_analytics(self):
+        """Inspect only an already completed run; never train or modify weights."""
+        if self.status != 'done' or self.result_dir is None or self.summary is None:
+            self.err = 'Open a finished model first.'
+            return
+        if self.job is not None and self.job.active:
+            self.err = 'Wait for training to finish before inspecting.'
+            return
+        variants = self._analytics_variants()
+        if not variants:
+            self.err = 'This model has no supported analytics variants.'
+            return
+        self.analytics_variant = variants[0]
+        self.analytics_tab = 'curves'
+        self.analytics_phase = 'train'
+        self.analytics_metric = 'total_reward'
+        self.analytics_page = 0
+        self.analytics_selected = 0
+        self.analytics_piece_filter = None
+        self.analytics_sort = 'magnitude'
+        self.analytics_nonzero_only = True
+        self.analytics_action_group = 0
+        self.status = 'analytics'
+        self.err = ''
+        self.info = ''
+
+    def close_analytics(self):
+        if self.status == 'analytics':
+            self.status = 'done'
+            self.err = ''
+
+    def _analytics_change_tab(self, tab):
+        if tab in ('curves', 'actions', 'qtable', 'details'):
+            self.analytics_tab = tab
+            self.analytics_page = 0
+            self.analytics_selected = 0
+
+    def _analytics_change_variant(self, variant):
+        if variant in self._analytics_variants():
+            self.analytics_variant = variant
+            self.analytics_page = 0
+            self.analytics_selected = 0
+            self.analytics_piece_filter = None
+            self.analytics_metric = 'total_reward'
+
+    def _analytics_change_phase(self, phase):
+        if phase in ('train', 'eval'):
+            self.analytics_phase = phase
+            self.analytics_metric = 'total_reward'
+
+    def _analytics_change_metric(self, metric):
+        from rl.lab_analytics import METRICS
+        if metric in METRICS:
+            self.analytics_metric = metric
+
+    def _analytics_select_x(self, xband: int):
+        if type(xband) is int and 0 <= xband < 5:
+            self.analytics_selected = xband
+
+    def _analytics_turn_page(self, by):
+        self.analytics_page = max(0, self.analytics_page + by)
+        self.analytics_selected = 0
+
+    def _analytics_set_piece_filter(self, piece):
+        from rl.state_encoder import PIECES
+        if piece is None or (type(piece) is int and 0 <= piece < len(PIECES)):
+            self.analytics_piece_filter = piece
+            self.analytics_page = 0
+            self.analytics_selected = 0
+
+    def _analytics_cycle_piece(self):
+        self.analytics_piece_filter = (0 if self.analytics_piece_filter is None
+                                       else self.analytics_piece_filter+1
+                                       if self.analytics_piece_filter < 6 else None)
+        self.analytics_page = 0
+        self.analytics_selected = 0
+
+    def _analytics_toggle_sort(self):
+        from rl.qtable_inspector import SORT_MODES
+        self.analytics_sort = SORT_MODES[(SORT_MODES.index(self.analytics_sort) + 1) % len(SORT_MODES)]
+        self.analytics_page = 0
+        self.analytics_selected = 0
+
+    def _analytics_toggle_nonzero(self):
+        self.analytics_nonzero_only = not self.analytics_nonzero_only
+        self.analytics_page = 0
+        self.analytics_selected = 0
 
     def request_delete(self):
         """Require a separate confirmation screen before removing a saved model."""
@@ -235,6 +434,7 @@ class TrainingLabUI(TrainingLabViews):
             return
         self.result_dir = None
         self.summary = None
+        self.analytics_cache = {}
         self.status = 'setup'
         self.setup_page = 'library'
         self.catalog_page = 0
@@ -347,7 +547,9 @@ class TrainingLabUI(TrainingLabViews):
                                             policy=self.policy,
                                             visualize=self.visualize,
                                             algorithm=self.algorithm,
-                                            model_name=self.model_name)
+                                            model_name=self.model_name,
+                                            parent_run_id=self.continue_parent_run,
+                                            parent_variant=self.continue_parent_variant)
             job = TrainingJob(settings)
             job.start()
         except (ValueError, OSError, RuntimeError) as exc:
@@ -359,10 +561,12 @@ class TrainingLabUI(TrainingLabViews):
         self.info = 'Training started. Preview shows actual sampled training episodes.'
         self.err = ''
         self.progress = {}
+        self.live_rewards = []
         self.phase = 'Starting training process'
         self.last_frame = None
         self.result_dir = None
         self.summary = None
+        self.analytics_cache = {}
         self.stop_confirm = False
 
     def stop(self):
@@ -383,7 +587,7 @@ class TrainingLabUI(TrainingLabViews):
         if policy not in self.summary.get('variants', []):
             return
         try:
-            from rl.env import TetrisEnv
+            from rl.env import TetrisEnv, reward_for_saved_run
             from rl.q_learning import QLearningAgent
             from rl.run_policy_ablation import MODEL_CONFIG_KEY
             path = self.result_dir / (f'model_{policy}.pt' if policy=='DQN' else f'model_{policy}.json')
@@ -401,8 +605,13 @@ class TrainingLabUI(TrainingLabViews):
                     raise ValueError('Model policy does not match chosen replay')
             seed = max(int(config['seed']) + int(config['episodes']),
                        int(config['eval_seed']) + int(config['eval_episodes'])) + 100_000
+            # Historical models use their original seeded piece distribution.
+            from piece_randomizer import version_for_saved_run
+            version = version_for_saved_run(self.summary)
             env = TetrisEnv(frame_dt=float(config['frame_dt']),
-                            max_steps=int(config['max_steps']))
+                            max_steps=int(config['max_steps']),
+                            piece_randomizer=version,
+                            rewards=reward_for_saved_run(self.summary))
             env.reset(seed=seed)
             self.replay_agent = agent
             self.replay_env = env
@@ -443,7 +652,8 @@ class TrainingLabUI(TrainingLabViews):
             if self.replay_policy == 'DQN':
                 action = self.replay_agent.action(obs,epsilon=0.0,rng=self.replay_rng)
             else:
-                action = choose_policy_action(self.replay_agent, encode_state(obs),
+                action = choose_policy_action(self.replay_agent,
+                                              encode_state(obs, version=self.replay_agent.encoder_version),
                                               policy=self.replay_policy,
                                               epsilon=0.0, rng=self.replay_rng,
                                               game=env.game)
@@ -463,6 +673,12 @@ class TrainingLabUI(TrainingLabViews):
                 self.last_frame = event
             elif typ == 'progress':
                 self.progress = event
+                reward = event.get('reward')
+                if isinstance(reward, (int, float)) and not isinstance(reward, bool):
+                    import math
+                    if math.isfinite(reward):
+                        self.live_rewards.append((event.get('policy', ''), float(reward)))
+                        del self.live_rewards[:-150]
             elif typ == 'phase':
                 self.phase = str(event.get('message', ''))
             elif typ == 'eval_result':
@@ -493,6 +709,7 @@ class TrainingLabUI(TrainingLabViews):
             return
         try:
             self.summary = json.loads((self.result_dir / 'summary.json').read_text(encoding='utf-8'))
+            self.analytics_cache = {}
         except (OSError, json.JSONDecodeError) as exc:
             self.err = f'Cannot read summary: {exc}'
 

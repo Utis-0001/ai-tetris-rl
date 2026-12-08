@@ -29,7 +29,8 @@ from .state_encoder import ENCODER_VERSION, encode_state
 DIAG_FIELDS = (
     'policy', 'episode', 'environment_seed', 'score', 'lines', 'pieces',
     'steps', 'steps_per_piece', 'total_reward', 'reward_step', 'reward_invalid',
-    'reward_lines', 'reward_terminal', 'invalid_actions', 'invalid_rate',
+    'reward_lines', 'reward_lock', 'reward_new_holes', 'reward_terminal',
+    'invalid_actions', 'invalid_rate',
     'line_clear_events', 'line_clear_total', 'mean_holes', 'max_holes', 'final_holes',
     'mean_aggregate_height', 'max_aggregate_height', 'final_aggregate_height',
     'unseen_state_steps', 'unseen_state_rate', 'greedy_tied_steps',
@@ -186,7 +187,8 @@ def run_diagnostics(agent: QLearningAgent, options: TrainingOptions, *,
             tracker = EpisodeTracker(policy=policy, rewards=env.rewards)
             while True:
                 known, tied = q_state_probe(agent, obs) if policy == 'q_learning' else (None, None)
-                action = (agent.choose_action(encode_state(obs), epsilon=0., rng=action_rng)
+                action = (agent.choose_action(encode_state(obs, version=agent.encoder_version),
+                                              epsilon=0., rng=action_rng)
                           if policy == 'q_learning' else random_policy.choose_action(obs))
                 obs, reward, terminated, truncated, info = env.step(action)
                 tracker.observe(action, reward=reward, info=info, obs_after=obs,
@@ -212,7 +214,7 @@ def run_diagnostics(agent: QLearningAgent, options: TrainingOptions, *,
     summary = {
         'diagnostics_version': DIAGNOSTIC_VERSION,
         'environment': 'tetris-v0.4.0-stage3',
-        'encoder': ENCODER_VERSION,
+        'encoder': agent.encoder_version,
         'mode': 'no_training_read_only_diagnostics',
         'evaluation_seed': seed, 'evaluation_episodes_per_policy': episodes,
         'frame_dt': options.frame_dt, 'max_steps': options.max_steps,

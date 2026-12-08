@@ -15,7 +15,7 @@ from rl.lab_archives import IMPORT_INBOX
 ACCENT = (96, 165, 250)
 GOLD = (245, 204, 68)
 FIELDS = (
-    (('episodes', 'Training episodes'), ('eval_episodes', 'Test episodes')),
+    (('episodes', 'Training episodes (max 100000)'), ('eval_episodes', 'Test episodes')),
     (('alpha', 'Alpha (learning rate)'), ('gamma', 'Gamma (discount)')),
     (('epsilon_start', 'Epsilon start'), ('epsilon_end', 'Epsilon end')),
     (('epsilon_decay_episodes', 'Epsilon decay episodes'), ('seed', 'Training seed')),
@@ -25,7 +25,7 @@ FIELDS = (
 
 
 DQN_FIELDS = (
-    (('episodes','Training episodes'),('eval_episodes','Test episodes')),
+    (('episodes','Training episodes (max 100000)'),('eval_episodes','Test episodes')),
     (('dqn_lr','Network learning rate'),('gamma','Discount factor')),
     (('epsilon_start','Epsilon start'),('epsilon_end','Epsilon end')),
     (('epsilon_decay_episodes','Epsilon decay episodes'),('seed','Training seed')),
@@ -77,7 +77,7 @@ class TrainingLabViews:
                 self._button('Next', 765, 555, 140, 38,
                              lambda: setattr(self, 'catalog_page', min(total_pages-1, self.catalog_page+1)),
                              disabled=self.catalog_page >= total_pages-1)
-        self._text('New training starts from episode 1. Stopped runs are not resumable.',
+        self._text('New models start fresh. Completed models can be extended; stopped runs cannot resume.',
                    500, 570, center=True, color=MUTED, small=True)
         self._button('+ New Model', 65, 605, 208, 49, self.create_new_model)
         self._button('Import ZIP', 294, 605, 208, 49, self.show_import)
@@ -173,8 +173,9 @@ class TrainingLabViews:
         dqn = self.algorithm == 'dqn'
         self.app.title('AI TETRIS - DQN PARAMETERS' if dqn
                        else 'AI TETRIS - Q-LEARNING PARAMETERS',
-                       f'Model: {self.model_name} | Configure before training')
-        self._text('DEEP Q-NETWORK' if dqn else 'ADVANCED Q-LEARNING STRATEGY',
+                       f'Model: {self.model_name} | '+('Add episodes to saved weights' if self.continue_parent_run else 'Configure before training'))
+        self._text(('ADD EPISODES TO SAVED MODEL' if self.continue_parent_run else
+                    'DEEP Q-NETWORK' if dqn else 'ADVANCED Q-LEARNING STRATEGY'),
                    92, 119, color=ACCENT, small=True)
         toggle = ('Advanced DQN: ON' if self.advanced else 'Advanced DQN: OFF') if dqn else (
             'Advanced: ON' if self.advanced else 'Advanced: OFF (standard)')
@@ -223,7 +224,8 @@ class TrainingLabViews:
                      lambda: setattr(self,'visualize',not self.visualize),
                      selected=self.visualize)
         self._button('Back to Models',548,588,357,40,self.back_setup)
-        self._button('Start Training',90,644,376,39,self.start)
+        self._button('Continue Training' if self.continue_parent_run else 'Start Training',
+                     90,644,376,39,self.start)
         self._button('Back to Lobby',547,644,358,39,self.back)
 
 
@@ -302,6 +304,7 @@ class TrainingLabViews:
         self._text('Real training and evaluation use fixed frame_dt = 0.1s.', x, 426, color=MUTED, small=True)
         if self.job:
             self._text(f'Run ID: {self.job.run_id}', x, 460, small=True)
+        self._draw_live_reward()
         if self.status == 'running':
             self._button('CONFIRM STOP' if self.stop_confirm else 'Stop training',
                          366, 565, 260, 46, self.stop)
@@ -345,17 +348,36 @@ class TrainingLabViews:
             self._text(f"{result['mean_score']:.2f}", 318, y+5)
             self._text(f"{result['mean_lines']:.3f}", 510, y+5)
             self._text(f"{result['mean_total_reward']:.3f}", 700, y+5)
+        lineage = summary.get('continuation') or {}
+        if lineage:
+            self._text(f"Cumulative: {lineage.get('total_episodes','?'):,} episodes | "
+                       f"Added: {lineage.get('added_episodes','?'):,} | "
+                       f"Parent: {str(lineage.get('parent_run_id','?'))[:25]}",
+                       95, 412, color=ACCENT, small=True)
         self._text('Select a model for read-only replay:', 95, 445, color=MUTED, small=True)
         for i, policy in enumerate(summary.get('variants', [])):
             button_label = 'Replay Model' if len(summary.get('variants', [])) == 1 else f'Replay {policy}'
             self._button(button_label, 95+i*276, 472, 260, 48,
                          lambda p=policy:self.start_replay(p))
         self._button('Export ZIP', 95, 540, 260, 47, self.export_selected)
-        self._button('Open Export Folder', 375, 540, 260, 47, self.open_export_folder)
+        self._button('Continue Training', 375, 540, 260, 47, self.request_continue_training)
         self._button('Delete Model', 655, 540, 251, 47, self.request_delete)
-        self._button('My Models / New Model', 95, 610, 385, 46, self.reset_to_setup)
-        self._button('Back to Lobby', 523, 610, 385, 46, self.back)
+        self._button('Analytics', 95, 610, 259, 46, self.open_analytics)
+        self._button('My Models', 370, 610, 259, 46, self.reset_to_setup)
+        self._button('Back to Lobby', 645, 610, 263, 46, self.back)
 
+
+    def _draw_continue_choose(self):
+        self.app.title('AI TETRIS - CONTINUE TRAINING',
+                       'Choose which trained policy to extend; original models are preserved.')
+        self._text('CHOOSE THE Q-TABLE TO CONTINUE', 95, 150, color=ACCENT)
+        for i, variant in enumerate((self.summary or {}).get('variants', [])):
+            self._button(f'Continue {variant}', 120+i*265, 292, 238, 64,
+                         lambda v=variant: self.choose_continuation_variant(v))
+        self._text('Each policy receives its own new version and additional episodes.',
+                   500, 420, color=MUTED, small=True, center=True)
+        self._button('Back to Model', 315, 560, 370, 53,
+                     self.cancel_continuation_choice)
 
     def _draw_confirm_delete(self):
         saved_name = (self.summary or {}).get('lab_config', {}).get('model_name', 'Unknown model')
@@ -382,6 +404,10 @@ class TrainingLabViews:
             self._draw_monitor()
         elif self.status == 'confirm_delete':
             self._draw_confirm_delete()
+        elif self.status == 'continue_choose':
+            self._draw_continue_choose()
+        elif self.status == 'analytics':
+            self._draw_analytics()
         else:
             self._draw_done()
         if self.err:

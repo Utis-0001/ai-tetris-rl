@@ -43,7 +43,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_line_clear_reward_accounting_and_guard(self):
         tracker = EpisodeTracker('random_weighted', RewardConfig())
         obs = TetrisEnv(seed=3).observation()
-        tracker.observe('drop', reward=9.99,
+        tracker.observe('drop', reward=10.49,
                         info={'valid_action': True, 'lines_cleared': 1, 'pieces_locked': 1},
                         obs_after=obs, terminated=False)
         self.assertEqual(tracker.line_component, 10)
@@ -180,7 +180,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_metrics_and_reward_sum(self):
         rows, _, _ = run_diagnostics(self.agent, self.options, episodes=2, seed=300_000)
         for row in rows:
-            parts = sum(row[k] for k in ('reward_step', 'reward_invalid', 'reward_lines', 'reward_terminal'))
+            parts = sum(row[k] for k in ('reward_step', 'reward_invalid', 'reward_lines', 'reward_lock', 'reward_new_holes', 'reward_terminal'))
             self.assertAlmostEqual(row['total_reward'], parts, places=5)
         self.assertEqual(diagnostic_metrics(rows[:2])['episodes'], 2)
 

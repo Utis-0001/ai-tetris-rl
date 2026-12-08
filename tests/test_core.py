@@ -10,14 +10,15 @@ class CoreTests(unittest.TestCase):
             for cells in variants:
                 self.assertEqual(len(set(cells)),4)
     def test_random_sequence_and_seed(self):
-        import random
-        a,b=Game(12),Game(12)
-        rng=random.Random(12)
+        a, b = Game(12), Game(12)
         for _ in range(100):
-            expected=rng.choice(tuple(SHAPES))
-            self.assertEqual(a.kind,expected)
-            self.assertEqual(a.observation(),b.observation())
-            a._spawn();b._spawn()
+            self.assertEqual(a.observation(), b.observation())
+            self.assertEqual(a.piece_generator.history, b.piece_generator.history)
+            a._spawn()
+            b._spawn()
+        a.reset(12)
+        b.reset(12)
+        self.assertEqual(a.observation(), b.observation())
     def test_random_repeats_and_missing_types(self):
         g=Game(12)
         seq=[]

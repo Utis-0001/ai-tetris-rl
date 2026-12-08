@@ -124,12 +124,13 @@ def train_q_learning(options: TrainingOptions, *, report_every: int = 0) -> tupl
         obs, _ = env.reset(seed=env_seed)
         total_reward = 0.0
         while True:
-            state = encode_state(obs)
+            state = encode_state(obs, version=agent.encoder_version)
             action = agent.choose_action(state, epsilon=epsilon)
             obs, reward, terminated, truncated, _ = env.step(action)
             # Time-limit truncation may bootstrap (underlying MDP continues).
             # True game-over termination does not bootstrap.
-            agent.update(state, action, reward, encode_state(obs), terminated=terminated)
+            agent.update(state, action, reward,
+                         encode_state(obs, version=agent.encoder_version), terminated=terminated)
             total_reward += reward
             if terminated or truncated:
                 row = _episode_summary(episode=index + 1, seed=env_seed,
@@ -167,7 +168,8 @@ def evaluate_policy(agent: QLearningAgent, *, episodes: int, seed: int,
         total_reward = 0.0
         while True:
             action = (random_agent.choose_action(obs) if random_agent is not None
-                      else agent.choose_action(encode_state(obs), epsilon=0.0, rng=policy_rng))
+                      else agent.choose_action(encode_state(obs, version=agent.encoder_version),
+                                               epsilon=0.0, rng=policy_rng))
             obs, reward, terminated, truncated, _ = env.step(action)
             total_reward += reward
             if terminated or truncated:
@@ -239,7 +241,7 @@ def run_training(options: TrainingOptions, *, report_every: int = 0):
     summary = {
         "environment": EXPERIMENT_VERSION,
         "algorithm": "tabular_q_learning",
-        "encoder": ENCODER_VERSION,
+        "encoder": agent.encoder_version,
         "training_config": asdict(options),
         "q_table_states": len(agent.q_table),
         "q_updates": agent.updates,
@@ -296,7 +298,7 @@ def main() -> None:
                 "environment": EXPERIMENT_VERSION,
                 "algorithm": "tabular_q_learning",
                 "mode": "independent_evaluation",
-                "encoder": ENCODER_VERSION,
+                "encoder": agent.encoder_version,
                 "model_filename": args.model.name,
                 "eval_seed": args.eval_seed,
                 "eval_episodes": args.eval_episodes,

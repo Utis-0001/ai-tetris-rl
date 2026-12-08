@@ -28,7 +28,7 @@ class DQNOptions:
 
     def __post_init__(self):
         for k, lo, hi in (
-            ('episodes',1,10000), ('eval_episodes',1,1000),
+            ('episodes',1,100000), ('eval_episodes',1,1000),
             ('epsilon_decay_episodes',1,1000000), ('dqn_batch_size',4,512),
             ('dqn_buffer_size',128,100000), ('dqn_warmup',4,100000),
             ('dqn_target_update',1,100000), ('dqn_train_frequency',1,1000),

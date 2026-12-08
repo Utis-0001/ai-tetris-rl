@@ -18,9 +18,7 @@ PY = ENV / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 
 
 class ProjectEnv(venv.EnvBuilder):
-    def setup_scripts(self, context):
-        # Always invoke the environment's interpreter directly.
-        pass
+    """Project-only venv with standard activation scripts (no shell calls)."""
 
 
 def consent(prompt):
@@ -36,7 +34,7 @@ def distribution(name: str) -> bool:
     probe = subprocess.run(
         [str(PY), '-B', '-c',
          'from importlib.metadata import version, PackageNotFoundError\n'
-         f'try: print(version({name!r}))\n'
+         f'try: version({name!r})\n'
          'except PackageNotFoundError: raise SystemExit(3)'],
         cwd=ROOT,
     )
@@ -65,17 +63,41 @@ def check() -> int:
     return 0
 
 
+def verify_runtime(*, need_dqn: bool) -> None:
+    """Import dependencies with local Python; never install or write files."""
+    args = ['-B', '-c',
+            'import pygame; print("pygame runtime: OK")']
+    run(args)
+    if need_dqn:
+        run(['-B', '-c',
+             'import numpy, torch; print("DQN runtime: OK (NumPy",'
+             ' numpy.__version__, "PyTorch", torch.__version__, " )")'])
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description='AI Tetris safe project-local launcher')
     parser.add_argument('--check', action='store_true',
                         help='Check local package presence without changing files')
     parser.add_argument('--install-dqn', action='store_true',
                         help='Offer optional PyTorch and NumPy installation')
+    parser.add_argument('--setup-only', action='store_true',
+                        help='Prepare the local .venv without starting the game')
+    parser.add_argument('--verify', action='store_true',
+                        help='Read-only runtime import check (requires existing .venv)')
     options = parser.parse_args(argv)
+    if options.check and options.verify:
+        parser.error('--check and --verify cannot be used together')
     if options.check:
         return check()
+    if options.verify:
+        if check() != 0:
+            return 1
+        has_dqn = distribution('torch') and distribution('numpy')
+        verify_runtime(need_dqn=has_dqn)
+        return 0
 
-    if not PY.is_file():
+    fresh_setup = not PY.is_file()
+    if fresh_setup:
         if not consent('Create a local .venv in this project? No administrator rights needed.'):
             return 0
         ProjectEnv(with_pip=True).create(ENV)
@@ -89,19 +111,28 @@ def main(argv=None) -> int:
          'print("pygame-ce:", version("pygame-ce"))'])
 
     has_dqn = distribution('torch') and distribution('numpy')
-    if options.install_dqn:
-        if not has_dqn:
-            print('DQN downloads can be large. CUDA builds need a separate official setup.')
-            if not consent('Install optional requirements-dqn.txt into this project .venv?'):
-                return 0
+    # First-run welcome: the extra prompt is only offered for a new environment.
+    # No downloads occur without explicit user consent.
+    ask_dqn = options.install_dqn or (fresh_setup and not has_dqn)
+    if ask_dqn and not has_dqn:
+        print('DQN supports PyTorch and NumPy; the download may be large.')
+        print('A CUDA-enabled build needs separate configuration from PyTorch.')
+        if consent('Also install optional DQN dependencies in this project .venv?'):
             run(['-m', 'pip', 'install', '-r', str(ROOT / 'requirements-dqn.txt')])
+            has_dqn = True
+        elif options.install_dqn:
+            print('DQN installation cancelled; nothing was installed for DQN.')
+            return 0
+    elif not has_dqn:
+        print('DQN is optional. Install later with: python launcher.py --install-dqn')
+
+    if has_dqn and (options.install_dqn or fresh_setup):
         run(['-B', '-c',
              'import numpy, torch; '
              'print("NumPy:", numpy.__version__, "PyTorch:", torch.__version__)'])
-    elif not has_dqn:
-        print('DQN dependencies are optional and not yet installed. '
-              'To enable DQN, run: python launcher.py --install-dqn')
-
+    if options.setup_only:
+        print('Setup complete. Start the game later with: python launcher.py')
+        return 0
     run([str(ROOT / 'main.py')])
     return 0
 
@@ -111,6 +142,8 @@ if __name__ == '__main__':
         sys.exit(main())
     except (OSError, subprocess.CalledProcessError, EOFError) as exc:
         print(f'Setup or launch stopped: {exc}', file=sys.stderr)
-        print('Do not disable security controls. You can run main.py directly '
-              'if dependencies are already installed.', file=sys.stderr)
+        print('Check your Python installation, package download access and the project folder.',
+              file=sys.stderr)
+        print('Try: python launcher.py --check (read-only package status).', file=sys.stderr)
+        print('Do not disable security controls or change system policies.', file=sys.stderr)
         sys.exit(1)

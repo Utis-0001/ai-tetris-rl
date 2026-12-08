@@ -51,6 +51,8 @@ class EpisodeTracker:
     step_component: float = 0.0
     invalid_component: float = 0.0
     line_component: float = 0.0
+    lock_component: float = 0.0
+    holes_component: float = 0.0
     terminal_component: float = 0.0
     lines_cleared: int = 0
     clear_events: int = 0
@@ -89,11 +91,17 @@ class EpisodeTracker:
         if not valid:
             self.invalid_component += self.rewards.invalid_action_penalty
         self.line_component += self.rewards.line_clear_rewards[clears]
+        new_holes = info.get('new_holes', 0)
+        if type(new_holes) is not int or new_holes < 0:
+            raise ValueError('Invalid newly created holes count')
+        self.lock_component += self.rewards.piece_lock_reward * info['pieces_locked']
+        self.holes_component += self.rewards.new_hole_penalty * new_holes
         if terminated:
             self.terminal_component += self.rewards.game_over_penalty
         self.total_reward += reward
         reconstructed = (self.step_component + self.invalid_component +
-                         self.line_component + self.terminal_component)
+                         self.line_component + self.lock_component +
+                         self.holes_component + self.terminal_component)
         if not math.isclose(self.total_reward, reconstructed, abs_tol=1e-7, rel_tol=1e-10):
             raise AssertionError('Reward changed or breakdown no longer matches environment')
         holes, height = obs_after['holes'], obs_after['aggregate_height']
@@ -123,6 +131,8 @@ class EpisodeTracker:
             'reward_step': round(self.step_component, 6),
             'reward_invalid': round(self.invalid_component, 6),
             'reward_lines': round(self.line_component, 6),
+            'reward_lock': round(self.lock_component, 6),
+            'reward_new_holes': round(self.holes_component, 6),
             'reward_terminal': round(self.terminal_component, 6),
             'invalid_actions': sum(self.invalid_counts.values()),
             'invalid_rate': round(sum(self.invalid_counts.values()) / self.steps, 6),
@@ -165,7 +175,7 @@ def diagnostic_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def q_state_probe(agent: QLearningAgent, obs: dict[str, Any]) -> tuple[bool, bool]:
     """Inspect knowledge/ties WITHOUT materializing a new Q-state."""
-    state = encode_state(obs)
+    state = encode_state(obs, version=agent.encoder_version)
     values = agent.q_table.get(state)
     if values is None:
         return False, True

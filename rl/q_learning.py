@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .env import ACTIONS
-from .state_encoder import ENCODER_VERSION, STATE_FIELDS, valid_state
+from .state_encoder import ENCODER_VERSION, SUPPORTED_ENCODERS, STATE_FIELDS, valid_state
 
 MODEL_SCHEMA = "ai-tetris-tabular-q-v1"
 MAX_STATES = 100_000  # hard safety cap; avoid uncontrolled Q-Table growth
@@ -29,13 +29,16 @@ class QLearningAgent:
     """
 
     def __init__(self, *, alpha: float = 0.15, gamma: float = 0.95,
-                 seed: int = 42) -> None:
+                 seed: int = 42, encoder_version: str = ENCODER_VERSION) -> None:
         if not _real(alpha) or not 0 < alpha <= 1:
             raise ValueError("alpha must be in (0,1]")
         if not _real(gamma) or not 0 <= gamma <= 1:
             raise ValueError("gamma must be in [0,1]")
         if type(seed) is not int:
             raise ValueError("seed must be an integer")
+        if encoder_version not in SUPPORTED_ENCODERS:
+            raise ValueError("Unknown Q-Learning state encoder")
+        self.encoder_version = encoder_version
         self.alpha = float(alpha)
         self.gamma = float(gamma)
         self.seed = seed
@@ -44,7 +47,7 @@ class QLearningAgent:
         self.updates = 0
 
     def _values(self, state: tuple[int, ...]) -> list[float]:
-        if not valid_state(state):
+        if not valid_state(state, version=self.encoder_version):
             raise ValueError("Invalid discrete state")
         return self.q_table.get(state, [0.0] * len(ACTIONS))
 
@@ -69,7 +72,8 @@ class QLearningAgent:
             raise ValueError("reward must be finite")
         if type(terminated) is not bool:
             raise ValueError("terminated must be boolean")
-        if not valid_state(state) or not valid_state(next_state):
+        if (not valid_state(state, version=self.encoder_version)
+                or not valid_state(next_state, version=self.encoder_version)):
             raise ValueError("Invalid discrete state")
         if next_allowed_actions is not None:
             if (not isinstance(next_allowed_actions, tuple) or not next_allowed_actions
@@ -103,7 +107,7 @@ class QLearningAgent:
             raise TypeError("training_config must be a mapping")
         return {
             "schema": MODEL_SCHEMA,
-            "encoder": ENCODER_VERSION,
+            "encoder": self.encoder_version,
             "state_fields": list(STATE_FIELDS),
             "actions": list(ACTIONS),
             "alpha": self.alpha,
@@ -138,7 +142,7 @@ class QLearningAgent:
         payload = json.loads(raw)
         if not isinstance(payload, dict) or payload.get("schema") != MODEL_SCHEMA:
             raise ValueError("Unrecognized Q-Learning model schema")
-        if payload.get("encoder") != ENCODER_VERSION or payload.get("state_fields") != list(STATE_FIELDS):
+        if payload.get("encoder") not in SUPPORTED_ENCODERS or payload.get("state_fields") != list(STATE_FIELDS):
             raise ValueError("Incompatible Q-Learning state encoder")
         if payload.get("actions") != list(ACTIONS):
             raise ValueError("Incompatible Q-Learning action order")
@@ -147,12 +151,14 @@ class QLearningAgent:
         config = payload.get("training_config")
         if not isinstance(config, dict):
             raise ValueError("Missing training configuration")
-        agent = cls(alpha=payload["alpha"], gamma=payload["gamma"], seed=payload["seed"])
+        agent = cls(alpha=payload["alpha"], gamma=payload["gamma"], seed=payload["seed"],
+                    encoder_version=payload["encoder"])
         rows = payload.get("q_table")
         if not isinstance(rows, list) or len(rows) > MAX_STATES:
             raise ValueError("Invalid Q-Table rows")
         for row in rows:
-            if not isinstance(row, list) or len(row) != 2 or not valid_state(row[0]):
+            if (not isinstance(row, list) or len(row) != 2
+                    or not valid_state(row[0], version=agent.encoder_version)):
                 raise ValueError("Invalid Q-Table state")
             state, values = tuple(row[0]), row[1]
             if not isinstance(values, list) or len(values) != len(ACTIONS) or not all(_real(v) for v in values):

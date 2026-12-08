@@ -51,15 +51,26 @@ class LabSettings:
     dqn_train_frequency: int = 4
     dqn_hidden_size: int = 128
     dqn_device: str = 'auto'
+    parent_run_id: str | None = None
+    parent_variant: str | None = None
 
     def __post_init__(self):
         if self.algorithm not in ALGORITHM_OPTIONS:
             raise ValueError('Unknown training algorithm')
         validate_model_name(self.model_name)
+        if (self.parent_run_id is None) != (self.parent_variant is None):
+            raise ValueError('Both parent run and parent variant must be selected')
+        if self.parent_run_id is not None:
+            import re
+            if (type(self.parent_run_id) is not str
+                    or not re.fullmatch(r'lab_[A-Za-z0-9_]{1,100}', self.parent_run_id)
+                    or self.parent_variant not in (('DQN',) if self.algorithm == 'dqn' else ('B0','B1','B2'))
+                    or self.policy != (self.parent_variant if self.algorithm == 'q_learning' else 'B0')):
+                raise ValueError('Invalid continuation model selection')
         if self.policy not in POLICY_OPTIONS:
             raise ValueError('Choose B0, B1, B2 or ALL')
-        if type(self.episodes) is not int or not 1 <= self.episodes <= 10_000:
-            raise ValueError('Episodes must be 1..10000 per policy')
+        if type(self.episodes) is not int or not 1 <= self.episodes <= 100_000:
+            raise ValueError('Training episodes must be 1..100000 per policy')
         if type(self.eval_episodes) is not int or not 1 <= self.eval_episodes <= 1000:
             raise ValueError('Evaluation episodes must be 1..1000 per policy')
         if type(self.watch_every) is not int or not 1 <= self.watch_every <= 10_000:
@@ -99,7 +110,8 @@ class LabSettings:
 
     @classmethod
     def from_gui(cls, values: dict, *, policy: str, visualize: bool,
-                 algorithm: str = 'q_learning', model_name: str = 'Q-Learning experiment'):
+                 algorithm: str = 'q_learning', model_name: str = 'Q-Learning experiment',
+                 parent_run_id: str | None = None, parent_variant: str | None = None):
         ints = ('episodes', 'eval_episodes', 'epsilon_decay_episodes',
                 'seed', 'eval_seed', 'watch_every') + (('dqn_batch_size','dqn_buffer_size',
                 'dqn_warmup','dqn_target_update','dqn_train_frequency','dqn_hidden_size')
@@ -120,7 +132,8 @@ class LabSettings:
         if algorithm == 'dqn':
             params['dqn_device'] = str(values.get('dqn_device', 'auto'))
         return cls(algorithm=algorithm, model_name=validate_model_name(model_name),
-                   policy=policy, visualize=visualize, **params)
+                   policy=policy, visualize=visualize,
+                   parent_run_id=parent_run_id, parent_variant=parent_variant, **params)
 
 
 def validate_model_name(name: str) -> str:

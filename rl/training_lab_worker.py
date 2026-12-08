@@ -25,6 +25,7 @@ from .run_q_learning import TRAIN_FIELDS
 from .state_encoder import ENCODER_VERSION
 from .lab_artifacts import publish_run
 from .experiment_metadata import training_provenance
+from .continued_training import load_parent
 
 
 def emit(event: str, **data) -> None:
@@ -62,7 +63,7 @@ def write_csv(path: Path, fieldnames: tuple[str, ...], rows: list[dict]):
 
 def _save_artifacts(settings: LabSettings, run_id: str,
                     agents: dict, rows: dict, train_results: dict,
-                    eval_rows: list, action_rows: list, results: dict) -> Path:
+                    eval_rows: list, action_rows: list, results: dict, parent=None) -> Path:
     """New staged run; no preexisting file is overwritten/deleted."""
     stage = OUTPUT_ROOT / f'.pending_{run_id}'
     final = OUTPUT_ROOT / run_id
@@ -75,13 +76,23 @@ def _save_artifacts(settings: LabSettings, run_id: str,
                        frame_stream_class=FrameStream)
     options = settings.training_options()
     variants = tuple(agents)
+    encoder = next(iter(agents.values())).encoder_version
+    runtime = training_provenance(algorithm='q_learning', encoder=encoder)
+    if parent is not None:
+        from dataclasses import asdict as _asdict
+        from .env import REWARD_VERSION, LEGACY_REWARD_VERSION, RewardConfig
+        runtime['reward_version'] = (parent.summary.get('runtime') or {}).get('reward_version', LEGACY_REWARD_VERSION)
+        runtime['reward_config'] = _asdict(parent.reward)
+        runtime['piece_randomizer'] = parent.piece_randomizer
     summary = dict(experiment=STAGE4B_VERSION, interface='in_game_training_lab_v1',
-                   algorithm='tabular_q_learning', encoder=ENCODER_VERSION,
-                   mode='train', variants=list(variants),
+                   algorithm='tabular_q_learning', encoder=encoder,
+                   mode='continue' if parent else 'train', variants=list(variants),
                    training_config=asdict(options), lab_config=asdict(settings),
                    train_results=train_results, results=results,
-                   runtime=training_provenance(algorithm='q_learning',encoder=ENCODER_VERSION),
+                   runtime=runtime,
                    interpretation='separately_trained_policies_same_seeds_and_reward')
+    if parent is not None:
+        summary['continuation'] = parent.lineage(settings.episodes)
     for variant in variants:
         agents[variant].save(stage / f'model_{variant}.json',
                              training_config={**asdict(options), MODEL_CONFIG_KEY: variant,
@@ -101,10 +112,13 @@ def run(settings: LabSettings, run_id: str) -> Path:
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
     if (OUTPUT_ROOT / run_id).exists() or (OUTPUT_ROOT / f'.pending_{run_id}').exists():
         raise FileExistsError('Run ID already exists')
+    parent = (load_parent(settings.parent_run_id, settings.parent_variant,
+                          settings.algorithm, settings.model_name, root=OUTPUT_ROOT)
+              if settings.parent_run_id is not None else None)
     if settings.algorithm == 'dqn':
         from .dqn_lab import run_dqn
         return run_dqn(settings, run_id, root=OUTPUT_ROOT, emit=emit,
-                       frame_stream_class=FrameStream)
+                       frame_stream_class=FrameStream, parent=parent)
     options = settings.training_options()
     variants = ('B0', 'B1', 'B2') if settings.policy == 'ALL' else (settings.policy,)
     viewer = FrameStream(settings.speed, frame_dt=options.frame_dt) if settings.visualize else None
@@ -122,15 +136,27 @@ def run(settings: LabSettings, run_id: str) -> Path:
                  reward=round(row['total_reward'], 6),
                  epsilon=row['epsilon'], states=states)
 
+        initial = None
+        if parent is not None:
+            from .q_learning import QLearningAgent
+            initial, saved_config = QLearningAgent.load(parent.model_file)
+            if (initial.encoder_version != parent.summary['encoder']
+                    or saved_config.get('policy_variant') != variant):
+                raise ValueError('Incompatible parent Q-Table state or strategy')
         agent, training, metrics = train_variant(
-            options, variant=variant, viewer=viewer,
+            options, variant=variant, viewer=viewer, initial_agent=initial,
+            rewards=parent.reward if parent else None,
+            piece_randomizer=parent.piece_randomizer if parent else None,
+            episode_offset=parent.prior_episodes if parent else 0,
             watch_every=settings.watch_every, on_episode=progress)
         agents[variant], rows[variant], train_results[variant] = agent, training, metrics
         emit('phase', phase='eval', policy=variant, message=f'Evaluating {variant}')
         erows, arows, statistics = evaluate_variant(
             agent, options, variant=variant, episodes=options.eval_episodes,
             seed=options.eval_seed, protect_prior_eval=False,
-            viewer=viewer, watch_episodes=1 if settings.visualize else 0)
+            viewer=viewer, watch_episodes=1 if settings.visualize else 0,
+            rewards=parent.reward if parent else None,
+            piece_randomizer=parent.piece_randomizer if parent else None)
         eval_rows.extend(erows)
         action_rows.extend(arows)
         results[variant] = statistics
@@ -138,7 +164,7 @@ def run(settings: LabSettings, run_id: str) -> Path:
              lines=statistics['mean_lines'], reward=statistics['mean_total_reward'])
     emit('phase', phase='export', policy='', message='Exporting models and ZIP')
     final = _save_artifacts(settings, run_id, agents, rows,
-                            train_results, eval_rows, action_rows, results)
+                            train_results, eval_rows, action_rows, results, parent=parent)
     emit('done', run_id=run_id, directory=str(final),
          zip=str(final / f'{run_id}.zip'), summary=results)
     return final
