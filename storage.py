@@ -4,7 +4,6 @@ from data_manager import safe_write_json, audit_data, export_data
 from pathlib import Path
 from datetime import datetime, timezone
 import math
-from i18n import LANGUAGES, DEFAULT_LANGUAGE
 
 import sys
 ROOT = (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent) / 'data'
@@ -99,7 +98,6 @@ class Store:
         self.root = Path(root)
         self.settings_path = self.root/'settings.json'
         self.scores_path = self.root/'leaderboard.json'
-        self.language_path = self.root/'language.json'
 
     def data_report(self):
         return audit_data(self.root)
@@ -129,18 +127,6 @@ class Store:
                 controls['multi'] = {p: dict(b) for p, b in bindings.items()}
                 return self.save_controls(controls)
         write(self.settings_path, bindings)
-
-    def language(self):
-        """Independent from legacy key bindings for V0.2.1 compatibility."""
-        value = read(self.language_path, {'language': DEFAULT_LANGUAGE})
-        if not isinstance(value, dict) or value.get('language') not in LANGUAGES:
-            raise ValueError('Invalid language setting')
-        return value['language']
-
-    def save_language(self, language):
-        if language not in LANGUAGES:
-            raise ValueError('Unsupported language')
-        write(self.language_path, {'language': language})
 
     def scores(self):
         rows = read(self.scores_path, [])

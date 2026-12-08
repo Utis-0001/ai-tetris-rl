@@ -2,8 +2,8 @@
 
 No network access or file deletion. Normal saves are written atomically. An
 existing save is snapshotted at most once per BACKUP_INTERVAL seconds, to limit
-backup growth while retaining a recent recovery point. Explicit exports contain
-only the three live JSON save files, not backup/export directories.
+backup growth while retaining a recent recovery point. Exports preserve the
+legacy language.json if present, but the game no longer reads or writes it.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import tempfile
 from datetime import datetime, timezone
 from zipfile import ZipFile, ZIP_DEFLATED, BadZipFile
 
+# Recognize legacy language.json for auditing and compatible backup exports only.
 SAVE_NAMES = ('settings.json', 'language.json', 'leaderboard.json')
 BACKUP_INTERVAL = 300  # 5 minutes: do not create a new backup on every key edit
 WARN_DATA_BYTES = 50 * 1024 * 1024
@@ -147,11 +148,11 @@ def audit_data(root: Path) -> dict:
 def _validate_live(name, value):
     """Keep exports compatible with Store's save-format validation."""
     from storage import normalize_controls
-    from i18n import LANGUAGES
     if name == 'settings.json':
         normalize_controls(value)
     elif name == 'language.json':
-        if not isinstance(value, dict) or value.get('language') not in LANGUAGES:
+        # V0.3.x saved en/zh-TW; preserve validation for historical archives.
+        if not isinstance(value, dict) or value.get('language') not in ('en', 'zh-TW'):
             raise ValueError('Invalid language save')
     elif name == 'leaderboard.json':
         if not isinstance(value, list) or len(value) > 10:

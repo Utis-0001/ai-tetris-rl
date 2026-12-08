@@ -1,4 +1,4 @@
-"""Shared Pygame rendering primitives, with optional system CJK fonts."""
+"""Shared English UI rendering, with optional Unicode-capable name font."""
 import pygame
 from config import *
 from pieces import COLORS, ROTATIONS
@@ -26,18 +26,10 @@ class Renderer:
     def __init__(self, screen):
         self.screen=screen
         self.cjk_path=find_cjk_font()
-        self.set_language('en')
-
-    def set_language(self, language):
-        if language == 'zh-TW' and self.cjk_path:
-            self.font=pygame.font.Font(self.cjk_path,20)
-            self.small=pygame.font.Font(self.cjk_path,15)
-            self.big=pygame.font.Font(self.cjk_path,36)
-            self.big.set_bold(True)
-        else:
-            self.font=pygame.font.SysFont('Arial',20)
-            self.small=pygame.font.SysFont('Arial',15)
-            self.big=pygame.font.SysFont('Arial',36,bold=True)
+        self.font=pygame.font.SysFont('Arial',20)
+        self.small=pygame.font.SysFont('Arial',15)
+        self.big=pygame.font.SysFont('Arial',36,bold=True)
+        # Existing leaderboards may contain names in Chinese or other scripts.
         self.namefont=pygame.font.Font(self.cjk_path,22) if self.cjk_path else self.font
 
     def text(self, text, x, y, color=TEXT, font=None, center=False):

@@ -3,13 +3,16 @@ import random
 from config import COLS, NEXT_COUNT, LOCK_DELAY, MAX_LOCK_RESETS
 from pieces import SHAPES, ROTATIONS
 from board import Board
+from piece_randomizer import PieceRandomizer, DEFAULT_RANDOMIZER
 
 class Game:
-    def __init__(self, seed=None):
+    def __init__(self, seed=None, *, piece_randomizer=DEFAULT_RANDOMIZER):
+        self.piece_randomizer = piece_randomizer
         self.reset(seed)
 
     def reset(self, seed=None):
         self.rng = random.Random(seed)
+        self.piece_generator = PieceRandomizer(self.rng, version=self.piece_randomizer)
         self.board = Board()
         self.queue = []
         self.score = self.lines = self.pieces = 0
@@ -25,8 +28,8 @@ class Game:
 
     def _fill_queue(self):
         while len(self.queue) < NEXT_COUNT + 1:
-            # Independent uniform sampling with replacement (no 7-bag).
-            self.queue.append(self.rng.choice(tuple(SHAPES)))
+            # Weighted, seeded, with replacement: neither 7-bag nor hard bans.
+            self.queue.append(self.piece_generator.draw())
 
     def _spawn(self, kind=None):
         if kind is None:
