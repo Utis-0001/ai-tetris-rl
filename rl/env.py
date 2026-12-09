@@ -18,7 +18,8 @@ from typing import Any
 from game import Game
 from piece_randomizer import DEFAULT_RANDOMIZER, SUPPORTED_RANDOMIZERS
 
-REWARD_VERSION = "lock-and-new-holes-v2"
+REWARD_VERSION = "bounded-placement-quality-v3"
+R0_REWARD_VERSION = "lock-and-new-holes-v2"
 LEGACY_REWARD_VERSION = "line-clear-only-v1"
 
 ACTIONS = ("noop", "left", "right", "cw", "ccw", "down", "drop", "hold")
@@ -26,19 +27,18 @@ ACTIONS = ("noop", "left", "right", "cw", "ccw", "down", "drop", "hold")
 
 @dataclass(frozen=True)
 class RewardConfig:
-    """Stage 5.5 reward: line clears, locked pieces and new holes.
+    """R1 bounded placement quality; old rewards preserved for saved runs."""
 
-    The Tetris game SCORE is separate from this training reward.  The piece
-    bonus applies when the game actually locks a piece (not on soft-drop taps).
-    Only positive NET change in holes per step is penalized. Existing holes are
-    not repeatedly punished and removing holes does not earn a bonus.
-    """
-
-    step_penalty: float = -0.01
+    step_penalty: float = -0.002
     invalid_action_penalty: float = -0.05
-    game_over_penalty: float = -10.0
+    game_over_penalty: float = 0.0
     piece_lock_reward: float = 0.5
-    new_hole_penalty: float = -0.2
+    new_hole_penalty: float = -0.5
+    max_height_penalty: float = -0.1
+    bumpiness_penalty: float = -0.05
+    bounded_quality: bool = True
+    quality_min: float = 0.0
+    quality_max: float = 1.5
     line_clear_rewards: tuple[float, float, float, float, float] = (
         0.0, 10.0, 30.0, 50.0, 80.0
     )
@@ -52,16 +52,35 @@ class RewardConfig:
             self.game_over_penalty,
             self.piece_lock_reward,
             self.new_hole_penalty,
+            self.max_height_penalty, self.bumpiness_penalty, self.quality_min, self.quality_max,
             *self.line_clear_rewards,
         )
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
                for value in values):
             raise ValueError("reward values must be finite numbers")
 
+        if type(self.bounded_quality) is not bool or self.quality_min > self.quality_max:
+            raise ValueError('Invalid quality bounds')
+
+    @classmethod
+    def r0(cls):
+        return cls(step_penalty=-.01, game_over_penalty=-10., new_hole_penalty=-.2,
+                   max_height_penalty=0., bumpiness_penalty=0., bounded_quality=False)
+
+    def placement_components(self, pieces, hole_delta, height_delta, bump_delta):
+        base = self.piece_lock_reward * pieces
+        if not self.bounded_quality:
+            return base, self.new_hole_penalty * max(0, hole_delta)
+        if not pieces:
+            return 0., 0.
+        raw = base + self.new_hole_penalty*hole_delta + self.max_height_penalty*height_delta + self.bumpiness_penalty*bump_delta
+        return base, max(self.quality_min*pieces, min(self.quality_max*pieces, raw))-base
+
     @classmethod
     def legacy(cls) -> "RewardConfig":
         """Original reward used by Stage 2 through Stage 5.4 experiments."""
-        return cls(piece_lock_reward=0.0, new_hole_penalty=0.0)
+        from dataclasses import replace
+        return replace(cls.r0(), piece_lock_reward=0., new_hole_penalty=0.)
 
 
 def reward_for_saved_run(summary: dict[str, Any]) -> RewardConfig:
@@ -78,6 +97,8 @@ def reward_for_saved_run(summary: dict[str, Any]) -> RewardConfig:
     version = runtime.get('reward_version', LEGACY_REWARD_VERSION)
     if version == REWARD_VERSION:
         return RewardConfig()
+    if version == R0_REWARD_VERSION:
+        return RewardConfig.r0()
     if version == LEGACY_REWARD_VERSION:
         return RewardConfig.legacy()
     raise ValueError(f'Unsupported reward version: {version!r}')
@@ -151,7 +172,8 @@ class TetrisEnv:
         before_lines = self.game.lines
         before_score = self.game.score
         before_pieces = self.game.pieces
-        before_holes = self.game.board.features()["holes"]
+        before_features = self.game.board.features()
+        before_holes = before_features["holes"]
 
         result = self.game.act(action)
         # Game.act('drop') may return integer 0 on a successful drop that did
@@ -163,7 +185,12 @@ class TetrisEnv:
 
         lines_cleared = self.game.lines - before_lines
         pieces_locked = self.game.pieces - before_pieces
-        holes_after = self.game.board.features()["holes"]
+        after_features = self.game.board.features()
+        holes_after = after_features["holes"]
+        hole_delta = holes_after-before_holes
+        height_delta = after_features["max_height"]-before_features["max_height"]
+        bump_delta = after_features["bumpiness"]-before_features["bumpiness"]
+        base, adjustment = self.rewards.placement_components(pieces_locked,hole_delta,height_delta,bump_delta)
         new_holes = max(0, holes_after - before_holes)
         if not 0 <= lines_cleared <= 4:
             raise AssertionError("Unexpected number of lines cleared in a step")
@@ -175,8 +202,7 @@ class TetrisEnv:
         if not valid_action:
             reward += self.rewards.invalid_action_penalty
         reward += self.rewards.line_clear_rewards[lines_cleared]
-        reward += self.rewards.piece_lock_reward * pieces_locked
-        reward += self.rewards.new_hole_penalty * new_holes
+        reward += base + adjustment
         if terminated:
             reward += self.rewards.game_over_penalty
 
@@ -188,6 +214,8 @@ class TetrisEnv:
             "holes_before": before_holes,
             "holes_after": holes_after,
             "new_holes": new_holes,
+            "hole_delta": hole_delta, "max_height_delta": height_delta,
+            "bumpiness_delta": bump_delta, "reward_placement": base+adjustment,
             "score_delta": self.game.score - before_score,
             "episode_steps": self.steps,
         }

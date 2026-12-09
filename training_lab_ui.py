@@ -175,7 +175,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
         self.continue_parent_variant = None
         self.model_name = ''
         self.algorithm = None
-        self.policy = 'B0'
+        self.policy = 'B2'  # New GUI drafts use legal-action masking by default.
         self.advanced = False
         self.values = {k: str(v) for k, v in asdict(LabSettings()).items()
                        if k not in ('policy', 'visualize', 'algorithm', 'model_name', 'parent_run_id', 'parent_variant')}
@@ -598,7 +598,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
                 from rl.dqn_config import dqn_options_from_saved
                 config = self.summary['training_config']
                 opt = dqn_options_from_saved(config)
-                agent = DQNAgent.load(path,hidden_size=opt.dqn_hidden_size,device='cpu')
+                agent = DQNAgent.load(path,hidden_size=opt.dqn_hidden_size,device='cpu',encoder=self.summary['encoder'])
             else:
                 agent, config = QLearningAgent.load(path)
                 if config.get(MODEL_CONFIG_KEY) != policy:

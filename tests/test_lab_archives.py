@@ -69,6 +69,8 @@ class LabArchiveTests(unittest.TestCase):
             parts = {name: archive.read(name) for name in archive.namelist()}
         model = json.loads(parts['model_B0.json'])
         model['encoder'] = LEGACY_ENCODER_VERSION
+        from rl.state_encoder import fields_for_encoder
+        model['state_fields'] = list(fields_for_encoder(LEGACY_ENCODER_VERSION))
         # This isolated test checks old-format import, not an actual retrain.
         model['q_table'] = []
         parts['model_B0.json'] = json.dumps(model).encode('utf-8')

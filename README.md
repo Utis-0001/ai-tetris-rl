@@ -1,8 +1,20 @@
-# AI Tetris V0.4.0 — 目前開發版（Stage 5.5，待本機驗收）
+# AI Tetris V0.4.0 — Stage 5.7（待本機驗收）
 
 > **目前狀態：** 原版單人／雙人遊戲、Q-Learning、DQN、遊戲內 AI Training Lab、
 > 模型匯入／匯出／重播，以及可復原的模型封存。仍在 `feature/v040-rl` 開發分支，
-> 尚未正式合併 `main`、建立 V0.4.0 Tag。
+> Stage 5.7 為候選更新，尚未推送；既有 Stage 5.6.2 已合併 main（使用者提供的 Git 紀錄 a3713f4）。
+
+## Stage 5.7 — RL environment and learning improvements
+
+新建模型固定使用 R1 (`bounded-placement-quality-v3`)；不增加 Reward 設定介面。
+- 每步 -0.002、無效動作 -0.05、消行 +10/30/50/80、Top-out 0。
+- 鎖定後按空洞數、最大高度、凹凸度的淨變化計算放置品質，限制於 0～1.5。
+- Q-Learning v3：12 欄位（舊 9 欄位加 X offset、valley band、lock phase）；新 GUI 模型預選 B2，仍可選 B0/B1/Compare。
+- DQN v2：449 維輸入（舊 436、5 個時間/關卡資訊、8 個合法動作指標），探索、greedy、TD target 與 replay 共用合法動作遮罩。
+- 舊 Training Lab 模型維持原 encoder、Reward、randomizer 和 DQN 遮罩行為；Continue Training 不會將舊模型自動轉成新模型。
+- Q-Table 安全上限仍為 100,000 個已儲存 State；新版組合空間較大，長訓練可能觸及上限。建議先小量測試。
+
+詳見 [Stage 5.7 決策紀錄](docs/decisions/2026-12-09_rl_stage57.md)。以下 Stage 1–5.6.2 段落保留歷史規格，不是新版預設值。
 
 **Stage 5.4 — History-weighted piece randomizer:** The default generator uses seeded,
 weighted sampling with replacement. It softly reduces immediate repeats and

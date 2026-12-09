@@ -9,8 +9,8 @@ from rl.state_encoder import ENCODER_VERSION
 
 class QTableHeatmapCrashTests(unittest.TestCase):
     def test_scale_traverses_all_eight_action_values(self):
-        state0 = (2, 0, 1, 0, 0, 1, 0, 0, 0)
-        state4 = (2, 4, 1, 0, 0, 1, 0, 0, 0)
+        state0 = (2, 0, 1, 0, 0, 1, 0, 0, 0, 0, 2, 0)
+        state4 = (2, 4, 1, 0, 0, 1, 0, 0, 0, 0, 2, 0)
         rows = [
             (state0, (0., -0.2, 0., -0.05, 0., -3.5, 0., 0.)),
             (state4, (0., 0., 0., 0., 0., 0., 2.0, 0.)),
@@ -43,8 +43,8 @@ class QTableHeatmapCrashTests(unittest.TestCase):
         except ImportError:
             self.skipTest('pygame unavailable on test host')
 
-        state0 = (2, 0, 1, 0, 0, 1, 0, 0, 0)
-        state4 = (2, 4, 1, 0, 0, 1, 0, 0, 0)
+        state0 = (2, 0, 1, 0, 0, 1, 0, 0, 0, 0, 2, 0)
+        state4 = (2, 4, 1, 0, 0, 1, 0, 0, 0, 0, 2, 0)
         values0 = (0., -0.2, 0., -0.05, 0., -3.5, 0., 0.)
         values4 = (0., 0., 0., 0., 0., 0., 2., 0.)
         rows = [(state0, values0), (state4, values4)]

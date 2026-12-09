@@ -82,6 +82,7 @@ def _save_artifacts(settings: LabSettings, run_id: str,
         from dataclasses import asdict as _asdict
         from .env import REWARD_VERSION, LEGACY_REWARD_VERSION, RewardConfig
         runtime['reward_version'] = (parent.summary.get('runtime') or {}).get('reward_version', LEGACY_REWARD_VERSION)
+        runtime['reward_new_holes_column'] = ('R1 combined bounded placement adjustment' if parent.reward.bounded_quality else 'Legacy new hole penalty only')
         runtime['reward_config'] = _asdict(parent.reward)
         runtime['piece_randomizer'] = parent.piece_randomizer
     summary = dict(experiment=STAGE4B_VERSION, interface='in_game_training_lab_v1',

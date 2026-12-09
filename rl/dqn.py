@@ -13,16 +13,23 @@ from pathlib import Path
 from config import COLS, ROWS
 from pieces import ROTATIONS, SHAPES
 from .env import ACTIONS
+from .dqn_config import DQN_ENCODER, LEGACY_DQN_ENCODER, SUPPORTED_DQN_ENCODERS
+from config import LOCK_DELAY, MAX_LOCK_RESETS
 
 KINDS=tuple(SHAPES)
 NUMERIC=8
-OBS_SIZE=ROWS*COLS*2+len(KINDS)*4+NUMERIC
+LEGACY_OBS_SIZE=ROWS*COLS*2+len(KINDS)*4+NUMERIC
+OBS_SIZE=LEGACY_OBS_SIZE+5+len(ACTIONS)
+
+def obs_size(encoder):
+    if encoder not in SUPPORTED_DQN_ENCODERS: raise ValueError("Unsupported DQN encoder")
+    return OBS_SIZE if encoder == DQN_ENCODER else LEGACY_OBS_SIZE
 DQN_VERSION='tetris-dqn-mlp-v1'
 MAX_DQN_BYTES=8*1024*1024
 
 
-def vectorize(obs:dict)->list[float]:
-    """Pure Python, stable 436-feature board+active-piece representation."""
+def vectorize(obs:dict, *, encoder=DQN_ENCODER)->list[float]:
+    """Versioned 436/449-feature board, timing and legal-action representation."""
     board=obs['board']
     if len(board)!=ROWS or any(len(row)!=COLS for row in board):
         raise ValueError('Unexpected Tetris board shape')
@@ -47,15 +54,18 @@ def vectorize(obs:dict)->list[float]:
         float(obs.get('max_height',0))/ROWS,
     ]
     result=occupied+active+onehots+extra
-    if len(result)!=OBS_SIZE:
-        raise AssertionError(f'Feature count mismatch {len(result)} != {OBS_SIZE}')
+    if encoder == DQN_ENCODER:
+        result += [obs['gravity_elapsed']/obs['gravity_interval'],obs['lock_elapsed']/LOCK_DELAY,obs['lock_resets']/MAX_LOCK_RESETS,obs['level']/20.,(obs['lines']%10)/10.]
+        result += [float(a in obs['legal_actions']) for a in ACTIONS]
+    if len(result)!=obs_size(encoder):
+        raise AssertionError('Feature count mismatch')
     return result
 
 
-def make_network(hidden_size:int):
+def make_network(hidden_size:int, *, encoder=DQN_ENCODER):
     import torch
     from torch import nn
-    return nn.Sequential(nn.Linear(OBS_SIZE,hidden_size),nn.ReLU(),
+    return nn.Sequential(nn.Linear(obs_size(encoder),hidden_size),nn.ReLU(),
                          nn.Linear(hidden_size,hidden_size),nn.ReLU(),
                          nn.Linear(hidden_size,len(ACTIONS)))
 
@@ -66,8 +76,9 @@ class CompactReplay:
     Allocates incrementally up to capacity. The public sample API retains the
     original 6-field transition contract for compatibility.
     """
-    def __init__(self, capacity: int):
+    def __init__(self, capacity: int, *, input_size=OBS_SIZE):
         self.capacity = capacity
+        self.input_size = input_size
         self.items = deque(maxlen=capacity)
 
     def __len__(self):
@@ -78,7 +89,7 @@ class CompactReplay:
         state, action, reward, successor, terminal, truncated = row
         a = np.asarray(state, dtype=np.float32)
         b = np.asarray(successor, dtype=np.float32)
-        if a.shape != (OBS_SIZE,) or b.shape != (OBS_SIZE,):
+        if a.shape != (self.input_size,) or b.shape != (self.input_size,):
             raise ValueError('Replay state shape mismatch')
         self.items.append((a, int(action), float(reward), b, bool(terminal), bool(truncated)))
 
@@ -88,8 +99,8 @@ class CompactReplay:
     def export_arrays(self):
         import numpy as np
         n=len(self.items)
-        states=np.empty((n, OBS_SIZE),dtype=np.float32)
-        next_states=np.empty((n, OBS_SIZE),dtype=np.float32)
+        states=np.empty((n, self.input_size),dtype=np.float32)
+        next_states=np.empty((n, self.input_size),dtype=np.float32)
         actions=np.empty(n,dtype=np.uint8)
         rewards=np.empty(n,dtype=np.float32)
         terminated=np.empty(n,dtype=np.bool_)
@@ -107,12 +118,12 @@ class CompactReplay:
         if set(arrays)!=expected:
             raise ValueError('Missing replay arrays')
         n=len(arrays['actions'])
-        if n>self.capacity or arrays['states'].shape!=(n,OBS_SIZE) or arrays['next_states'].shape!=(n,OBS_SIZE):
+        if n>self.capacity or arrays['states'].shape!=(n,self.input_size) or arrays['next_states'].shape!=(n,self.input_size):
             raise ValueError('Replay capacity or shape mismatch')
         types={'states':np.float32,'next_states':np.float32,'actions':np.uint8,
                'rewards':np.float32,'terminated':np.bool_,'truncated':np.bool_}
         for key,dtype in types.items():
-            if arrays[key].dtype!=dtype or arrays[key].shape != ((n,OBS_SIZE) if key in ('states','next_states') else (n,)):
+            if arrays[key].dtype!=dtype or arrays[key].shape != ((n,self.input_size) if key in ('states','next_states') else (n,)):
                 raise ValueError(f'Invalid replay array {key}')
         if (not np.isfinite(arrays['states']).all() or not np.isfinite(arrays['next_states']).all()
                 or not np.isfinite(arrays['rewards']).all() or np.any(arrays['actions']>=len(ACTIONS))):
@@ -127,9 +138,11 @@ class CompactReplay:
 class DQNAgent:
     def __init__(self, *, hidden_size=128, lr=0.001, gamma=0.95, seed=42,
                  buffer_size=10000, batch_size=64, warmup=200,
-                 target_update=250, train_frequency=4, device='auto'):
+                 target_update=250, train_frequency=4, device='auto',encoder=DQN_ENCODER):
         import torch
         self.torch=torch
+        self.encoder=encoder
+        self.input_size=obs_size(encoder)
         if device=='cuda' and not torch.cuda.is_available():
             raise ValueError('CUDA requested but no GPU supported by this PyTorch installation')
         self.device='cuda' if device=='cuda' or (device=='auto' and torch.cuda.is_available()) else 'cpu'
@@ -138,12 +151,12 @@ class DQNAgent:
         self.gamma=gamma
         self.rng=random.Random(seed+99_991)
         torch.manual_seed(seed)
-        self.online=make_network(hidden_size).to(self.device)
-        self.target=make_network(hidden_size).to(self.device)
+        self.online=make_network(hidden_size,encoder=encoder).to(self.device)
+        self.target=make_network(hidden_size,encoder=encoder).to(self.device)
         self.target.load_state_dict(self.online.state_dict())
         self.target.eval()
         self.optimizer=torch.optim.Adam(self.online.parameters(),lr=lr)
-        self.replay=CompactReplay(buffer_size)
+        self.replay=CompactReplay(buffer_size,input_size=self.input_size)
         self.batch_size=batch_size
         self.warmup=warmup
         self.target_update=target_update
@@ -153,20 +166,23 @@ class DQNAgent:
 
     def action(self, obs:dict, epsilon:float=0., *, rng=None)->str:
         source=rng if rng is not None else self.rng
+        allowed=ACTIONS if self.encoder == LEGACY_DQN_ENCODER else tuple(obs['legal_actions'])
+        if not allowed: raise ValueError('No legal action')
         if source.random()<epsilon:
-            return source.choice(ACTIONS)
+            return source.choice(allowed)
         with self.torch.no_grad():
-            state=self.torch.tensor(vectorize(obs),dtype=self.torch.float32,device=self.device).unsqueeze(0)
+            state=self.torch.tensor(vectorize(obs,encoder=self.encoder),dtype=self.torch.float32,device=self.device).unsqueeze(0)
             scores=self.online(state).squeeze(0).tolist()
-        best=max(scores)
-        winners=[i for i,val in enumerate(scores) if val==best]
+        eligible=[ACTIONS.index(a) for a in allowed]
+        best=max(scores[i] for i in eligible)
+        winners=[i for i in eligible if scores[i]==best]
         return ACTIONS[source.choice(winners)]
 
     def remember(self,obs,action,reward,next_obs,terminated,truncated):
         if action not in ACTIONS:
             raise ValueError('Unknown action')
-        self.replay.append((vectorize(obs),ACTIONS.index(action),float(reward),
-                            vectorize(next_obs),bool(terminated),bool(truncated)))
+        self.replay.append((vectorize(obs,encoder=self.encoder),ACTIONS.index(action),float(reward),
+                            vectorize(next_obs,encoder=self.encoder),bool(terminated),bool(truncated)))
         self.steps+=1
 
     def learn(self):
@@ -186,7 +202,13 @@ class DQNAgent:
         terminated=torch.tensor([row[4] for row in batch],dtype=torch.float32,device=self.device)
         estimate=self.online(states).gather(1,actions[:,None]).squeeze(1)
         with torch.no_grad():
-            next_max=self.target(next_states).max(dim=1).values
+            next_q=self.target(next_states)
+            if self.encoder == DQN_ENCODER:
+                mask=next_states[:,-len(ACTIONS):].bool()
+                next_max=next_q.masked_fill(~mask,-torch.inf).max(dim=1).values
+                next_max=torch.where(mask.any(dim=1),next_max,torch.zeros_like(next_max))
+            else:
+                next_max=next_q.max(dim=1).values
             target=rewards+self.gamma*(1.-terminated)*next_max
         loss=F.smooth_l1_loss(estimate,target)
         self.optimizer.zero_grad(set_to_none=True)
@@ -204,7 +226,7 @@ class DQNAgent:
             self.torch.save(self.online.state_dict(),stream)
 
     @classmethod
-    def load(cls,path:Path,*,hidden_size:int,device='cpu'):
+    def load(cls,path:Path,*,hidden_size:int,device='cpu',encoder=None):
         import torch
         path=Path(path)
         if path.is_symlink() or not path.is_file() or path.stat().st_size>MAX_DQN_BYTES:
@@ -217,10 +239,14 @@ class DQNAgent:
             entries=checkpoint_zip.infolist()
             if len(entries)>48 or sum(e.file_size for e in entries)>MAX_DQN_BYTES*3:
                 raise ValueError('DQN internal tensor data exceed limits')
-        agent=cls(hidden_size=hidden_size,device=device)
         # weights_only protects against arbitrary user-defined pickle classes.
         weights=torch.load(path,map_location='cpu',weights_only=True)
-        if not isinstance(weights,dict) or set(weights)!=set(agent.online.state_dict()):
+        if not isinstance(weights,dict) or not isinstance(weights.get('0.weight'),torch.Tensor) or weights['0.weight'].ndim!=2:
+            raise ValueError('Incompatible DQN state_dict')
+        if encoder is None:
+            encoder={LEGACY_OBS_SIZE:LEGACY_DQN_ENCODER,OBS_SIZE:DQN_ENCODER}.get(weights['0.weight'].shape[1])
+        agent=cls(hidden_size=hidden_size,device=device,encoder=encoder)
+        if set(weights)!=set(agent.online.state_dict()):
             raise ValueError('Incompatible DQN state_dict')
         expected = agent.online.state_dict()
         for name, tensor in weights.items():

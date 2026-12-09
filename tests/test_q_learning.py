@@ -34,7 +34,7 @@ class StateEncoderTests(unittest.TestCase):
                    aggregate_height=250, max_height=20, bumpiness=100,
                    hold_used=True)
         state = encode_state(obs)
-        self.assertEqual(state[1:], (0, 4, 3, 2, 3, 2, 2, 1))
+        self.assertEqual(state[1:9], (0, 4, 3, 2, 3, 2, 2, 1))
         self.assertTrue(valid_state(state))
 
     def test_even_five_by_five_position_bands(self):
@@ -47,7 +47,7 @@ class StateEncoderTests(unittest.TestCase):
         # Spawn coordinates can be negative; the last band also clamps overflow.
         self.assertEqual(encode_state({**observation, 'x': -2, 'y': -4})[1:3], (0, 0))
         self.assertEqual(encode_state({**observation, 'x': 10, 'y': 20})[1:3], (4, 4))
-        self.assertEqual(ENCODER_VERSION, 'tetris-tabular-v2')
+        self.assertEqual(ENCODER_VERSION, 'tetris-tabular-v3')
 
     def test_legacy_encoder_keeps_original_band_boundaries(self):
         observation = TetrisEnv(seed=12).observation()

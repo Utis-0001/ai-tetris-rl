@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .env import ACTIONS
-from .state_encoder import ENCODER_VERSION, SUPPORTED_ENCODERS, STATE_FIELDS, valid_state
+from .state_encoder import ENCODER_VERSION, SUPPORTED_ENCODERS, fields_for_encoder, valid_state
 
 MODEL_SCHEMA = "ai-tetris-tabular-q-v1"
 MAX_STATES = 100_000  # hard safety cap; avoid uncontrolled Q-Table growth
@@ -108,7 +108,7 @@ class QLearningAgent:
         return {
             "schema": MODEL_SCHEMA,
             "encoder": self.encoder_version,
-            "state_fields": list(STATE_FIELDS),
+            "state_fields": list(fields_for_encoder(self.encoder_version)),
             "actions": list(ACTIONS),
             "alpha": self.alpha,
             "gamma": self.gamma,
@@ -142,7 +142,7 @@ class QLearningAgent:
         payload = json.loads(raw)
         if not isinstance(payload, dict) or payload.get("schema") != MODEL_SCHEMA:
             raise ValueError("Unrecognized Q-Learning model schema")
-        if payload.get("encoder") not in SUPPORTED_ENCODERS or payload.get("state_fields") != list(STATE_FIELDS):
+        if payload.get("encoder") not in SUPPORTED_ENCODERS or payload.get("state_fields") != list(fields_for_encoder(payload["encoder"])):
             raise ValueError("Incompatible Q-Learning state encoder")
         if payload.get("actions") != list(ACTIONS):
             raise ValueError("Incompatible Q-Learning action order")

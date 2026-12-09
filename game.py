@@ -151,10 +151,37 @@ class Game:
         elif self.lock_resets < MAX_LOCK_RESETS:
             self.lock_elapsed = 0.0
 
+    def legal_actions(self):
+        if self.game_over:
+            return ()
+
+        def rotatable(delta: int) -> bool:
+            if self.kind == 'O':
+                return False
+            target = (self.rotation + delta) % 4
+            return any(self.board.fits(self.cells(self.x + dx, self.y + dy, target))
+                       for dx, dy in ((0,0),(-1,0),(1,0),(-2,0),(2,0),(0,-1),(-1,-1),(1,-1),(0,-2)))
+
+        possible = {
+            'noop': True,
+            'left': self.board.fits(self.cells(x=self.x - 1)),
+            'right': self.board.fits(self.cells(x=self.x + 1)),
+            'cw': rotatable(1),
+            'ccw': rotatable(-1),
+            'down': not self.grounded(),
+            'drop': True,
+            'hold': not self.hold_used,
+        }
+        return tuple(action for action in possible if possible[action])
+
     def observation(self):
         """Raw state copy for future RL wrapper; no reward here."""
         return {'board': [row[:] for row in self.board.grid], 'piece': self.kind,
                 'x': self.x, 'y': self.y, 'rotation': self.rotation,
                 'next': self.queue[:NEXT_COUNT], 'hold': self.hold,
                 'hold_used': self.hold_used, 'score': self.score, 'lines': self.lines,
-                'level': self.level, 'game_over': self.game_over, **self.board.features()}
+                'level': self.level, 'game_over': self.game_over,
+                'gravity_elapsed': self.gravity_elapsed, 'lock_elapsed': self.lock_elapsed,
+                'lock_resets': self.lock_resets, 'grounded': self.grounded(),
+                'gravity_interval': max(0.065, 0.75*(0.82**(self.level-1))),
+                'legal_actions': self.legal_actions(), **self.board.features()}

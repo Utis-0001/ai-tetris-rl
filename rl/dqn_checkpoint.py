@@ -164,7 +164,7 @@ def restore_checkpoint(stage: Path, agent, settings):
         expected={'states.npy','next_states.npy','actions.npy','rewards.npy','terminated.npy','truncated.npy'}
         if set(zf.namelist())!=expected:
             raise ValueError('Unexpected checkpoint replay contents')
-        maximum=settings.dqn_buffer_size * (436*4*2 + 32) + 4096
+        maximum=settings.dqn_buffer_size * (agent.input_size*4*2 + 32) + 4096
         if sum(info.file_size for info in zf.infolist()) > maximum:
             raise ValueError('Checkpoint replay exceeds capacity')
     with np.load(replay_path,allow_pickle=False) as raw:

@@ -178,7 +178,7 @@ class TrainingLabViews:
                     'DEEP Q-NETWORK' if dqn else 'ADVANCED Q-LEARNING STRATEGY'),
                    92, 119, color=ACCENT, small=True)
         toggle = ('Advanced DQN: ON' if self.advanced else 'Advanced DQN: OFF') if dqn else (
-            'Advanced: ON' if self.advanced else 'Advanced: OFF (standard)')
+            'Advanced: ON' if self.advanced else 'Advanced: OFF')
         self._button(toggle, 89, 137, 300, 42,
                      lambda: setattr(self,'advanced',not self.advanced),selected=self.advanced)
         if not dqn and self.advanced:
@@ -191,7 +191,7 @@ class TrainingLabViews:
             self._text('Neural network / Experience Replay / Target Network',
                        418,147,color=MUTED,small=True)
         else:
-            self._text('Standard Q-Learning',432,148,color=MUTED,small=True)
+            self._text(f'Q-Learning policy: {self.policy}',432,148,color=MUTED,small=True)
         fields = (DQN_ADVANCED_FIELDS if self.advanced else DQN_FIELDS) if dqn else FIELDS
         self.input_rects={}
         for row,entries in enumerate(fields):

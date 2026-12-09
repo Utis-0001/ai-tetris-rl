@@ -3,7 +3,7 @@ import unittest
 
 from rl.qtable_inspector import (readable_state, choose_rows, best_actions,
                                  state_statistics, q_text, sort_label)
-from rl.state_encoder import ENCODER_VERSION, LEGACY_ENCODER_VERSION
+from rl.state_encoder import V2_ENCODER_VERSION as ENCODER_VERSION, LEGACY_ENCODER_VERSION
 from rl.env import ACTIONS
 
 class QTableInspectorTests(unittest.TestCase):

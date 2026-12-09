@@ -3,7 +3,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-DQN_ENCODER = 'tetris-dqn-board-v1'
+LEGACY_DQN_ENCODER = 'tetris-dqn-board-v1'
+DQN_ENCODER = 'tetris-dqn-board-v2'
+SUPPORTED_DQN_ENCODERS = (LEGACY_DQN_ENCODER,DQN_ENCODER)
 
 @dataclass(frozen=True)
 class DQNOptions:

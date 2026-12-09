@@ -1,8 +1,12 @@
 # AI Tetris Training Lab — 組員快速使用指南（試用版）
 
-適用版本：V0.4.0 Stage 5.5（待負責人驗收）（Q-Learning + DQN），介面為英文。
+適用版本：V0.4.0 Stage 5.7（待負責人驗收）（Q-Learning + DQN），介面為英文。
 請依專題負責人提供的 GitHub 下載方式取得正式工具包；組員**不需要修改 Python 程式碼**。
 目前不提供中斷續訓，也沒有自動多 Seed 排程；正式訓練前請先做短回合驗證，並避免訓練途中關閉程式。
+
+## Stage 5.7 更新提醒
+
+新模型固定使用新版 R1；Q-Learning 建立新模型時預選 B2，DQN 自動遮罩無效動作。Q-Learning 為 12 欄位編碼，DQN 為 449 維輸入。原有模型的 Replay / Continue Training 仍沿用原本的編碼與 Reward。要測新版請使用 New Model，不要對舊模型追加訓練。以下歷史版本的 Reward/State 記錄不代表新版設定。初次驗證 5～100 回合，再逐步增加；Q-Table 仍有 100,000 個儲存狀態的安全上限。
 
 ## 1. 安裝（Windows 11）
 

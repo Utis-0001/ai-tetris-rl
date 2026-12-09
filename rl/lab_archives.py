@@ -93,8 +93,8 @@ def read_verified_archive(source: str | Path) -> tuple[dict[str, bytes], dict]:
         raise ValueError('Not a supported Training Lab result')
     is_dqn = summary.get('algorithm') == 'deep_q_network'
     if is_dqn:
-        from .dqn_config import DQN_ENCODER
-        if summary.get('encoder') != DQN_ENCODER:
+        from .dqn_config import SUPPORTED_DQN_ENCODERS
+        if summary.get('encoder') not in SUPPORTED_DQN_ENCODERS:
             raise ValueError('Unsupported DQN state encoder')
     elif summary.get('algorithm') != 'tabular_q_learning' or summary.get('encoder') not in SUPPORTED_ENCODERS:
         raise ValueError('Unsupported algorithm or state encoder')
@@ -138,7 +138,7 @@ def _verify_models(folder: Path, summary: dict) -> None:
         if (summary.get('model_format') != 'torch_state_dict_weights_only'
                 or summary.get('neural_network', {}).get('hidden_size') != options.dqn_hidden_size):
             raise ValueError('Invalid DQN model metadata')
-        DQNAgent.load(folder / 'model_DQN.pt', hidden_size=options.dqn_hidden_size,device='cpu')
+        DQNAgent.load(folder / 'model_DQN.pt', hidden_size=options.dqn_hidden_size,device='cpu',encoder=summary['encoder'])
         return
     for variant in summary['variants']:
         try:

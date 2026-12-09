@@ -94,8 +94,9 @@ class EpisodeTracker:
         new_holes = info.get('new_holes', 0)
         if type(new_holes) is not int or new_holes < 0:
             raise ValueError('Invalid newly created holes count')
-        self.lock_component += self.rewards.piece_lock_reward * info['pieces_locked']
-        self.holes_component += self.rewards.new_hole_penalty * new_holes
+        base, adjustment = self.rewards.placement_components(info['pieces_locked'], info.get('hole_delta',new_holes), info.get('max_height_delta',0), info.get('bumpiness_delta',0))
+        self.lock_component += base
+        self.holes_component += adjustment # R1 combined quality adjustment; legacy CSV name
         if terminated:
             self.terminal_component += self.rewards.game_over_penalty
         self.total_reward += reward

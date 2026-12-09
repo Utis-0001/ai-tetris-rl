@@ -21,36 +21,13 @@ from .env import ACTIONS
 from .q_learning import QLearningAgent
 
 POLICIES = ('B0', 'B1', 'B2')
-_ROTATION_KICKS = ((0, 0), (-1, 0), (1, 0), (-2, 0), (2, 0),
-                   (0, -1), (-1, -1), (1, -1), (0, -2))
 
 
 def legal_actions(game: Game) -> tuple[str, ...]:
     """Non-mutating validity mask; returns actions in Stage 2 action order."""
     if not isinstance(game, Game):
         raise TypeError('game must be a Game instance')
-    if game.game_over:
-        return ()
-
-    def rotatable(delta: int) -> bool:
-        if game.kind == 'O':
-            return False
-        target = (game.rotation + delta) % 4
-        return any(game.board.fits(game.cells(game.x + dx, game.y + dy, target))
-                   for dx, dy in _ROTATION_KICKS)
-
-    possible = {
-        'noop': True,
-        'left': game.board.fits(game.cells(x=game.x - 1)),
-        'right': game.board.fits(game.cells(x=game.x + 1)),
-        'cw': rotatable(1),
-        'ccw': rotatable(-1),
-        'down': not game.grounded(),
-        'drop': True,
-        'hold': not game.hold_used,
-    }
-    return tuple(action for action in ACTIONS if possible[action])
-
+    return game.legal_actions()
 
 def choose_policy_action(agent: QLearningAgent, state: tuple[int, ...], *,
                          policy: str, epsilon: float = 0.0,

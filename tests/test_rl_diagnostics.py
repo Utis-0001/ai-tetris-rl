@@ -26,7 +26,7 @@ class DiagnosticTests(unittest.TestCase):
         self.agent, self.train_rows, _ = train_q_learning(self.options)
 
     def test_decomposition_with_step_invalid_and_topout(self):
-        config = RewardConfig()
+        config = RewardConfig.r0()
         tracker = EpisodeTracker('q_learning', config)
         obs = TetrisEnv(seed=1).observation()
         info = {'valid_action': False, 'lines_cleared': 0, 'pieces_locked': 0}
@@ -41,7 +41,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIsNone(row['steps_per_piece'])
 
     def test_line_clear_reward_accounting_and_guard(self):
-        tracker = EpisodeTracker('random_weighted', RewardConfig())
+        tracker = EpisodeTracker('random_weighted', RewardConfig.r0())
         obs = TetrisEnv(seed=3).observation()
         tracker.observe('drop', reward=10.49,
                         info={'valid_action': True, 'lines_cleared': 1, 'pieces_locked': 1},

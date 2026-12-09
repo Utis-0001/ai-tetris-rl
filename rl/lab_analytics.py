@@ -195,10 +195,10 @@ def export_qtable_csv(folder: Path, variant: str, *, destination: Path,
     # Random, run-scoped file name rather than user-supplied display text.
     filename = f'{Path(folder).name}_{variant}_qtable_{uuid.uuid4().hex[:8]}.csv'
     target = destination / filename
-    from .state_encoder import STATE_FIELDS
+    from .state_encoder import fields_for_encoder
     with target.open('x', encoding='utf-8', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow([*STATE_FIELDS, *(f'q_{action}' for action in ACTIONS), 'best_actions'])
+        writer.writerow([*fields_for_encoder(report.encoder), *(f'q_{action}' for action in ACTIONS), 'best_actions'])
         for state, values in report.rows:
             highest = max(values)
             best = ','.join(action for action, value in zip(ACTIONS, values)
