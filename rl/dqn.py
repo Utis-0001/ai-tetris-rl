@@ -13,23 +13,22 @@ from pathlib import Path
 from config import COLS, ROWS
 from pieces import ROTATIONS, SHAPES
 from .env import ACTIONS
-from .dqn_config import DQN_ENCODER, LEGACY_DQN_ENCODER, SUPPORTED_DQN_ENCODERS
+from .dqn_config import DQN_ENCODER
 from config import LOCK_DELAY, MAX_LOCK_RESETS
 
 KINDS=tuple(SHAPES)
 NUMERIC=8
-LEGACY_OBS_SIZE=ROWS*COLS*2+len(KINDS)*4+NUMERIC
-OBS_SIZE=LEGACY_OBS_SIZE+5+len(ACTIONS)
+OBS_SIZE=ROWS*COLS*2+len(KINDS)*4+NUMERIC+5+len(ACTIONS)
 
 def obs_size(encoder):
-    if encoder not in SUPPORTED_DQN_ENCODERS: raise ValueError("Unsupported DQN encoder")
-    return OBS_SIZE if encoder == DQN_ENCODER else LEGACY_OBS_SIZE
+    if encoder != DQN_ENCODER: raise ValueError("Incompatible DQN encoder")
+    return OBS_SIZE
 DQN_VERSION='tetris-dqn-mlp-v1'
 MAX_DQN_BYTES=8*1024*1024
 
 
 def vectorize(obs:dict, *, encoder=DQN_ENCODER)->list[float]:
-    """Versioned 436/449-feature board, timing and legal-action representation."""
+    """Current 449-feature board, timing and legal-action representation."""
     board=obs['board']
     if len(board)!=ROWS or any(len(row)!=COLS for row in board):
         raise ValueError('Unexpected Tetris board shape')
@@ -54,9 +53,8 @@ def vectorize(obs:dict, *, encoder=DQN_ENCODER)->list[float]:
         float(obs.get('max_height',0))/ROWS,
     ]
     result=occupied+active+onehots+extra
-    if encoder == DQN_ENCODER:
-        result += [obs['gravity_elapsed']/obs['gravity_interval'],obs['lock_elapsed']/LOCK_DELAY,obs['lock_resets']/MAX_LOCK_RESETS,obs['level']/20.,(obs['lines']%10)/10.]
-        result += [float(a in obs['legal_actions']) for a in ACTIONS]
+    result += [obs['gravity_elapsed']/obs['gravity_interval'],obs['lock_elapsed']/LOCK_DELAY,obs['lock_resets']/MAX_LOCK_RESETS,obs['level']/20.,(obs['lines']%10)/10.]
+    result += [float(a in obs['legal_actions']) for a in ACTIONS]
     if len(result)!=obs_size(encoder):
         raise AssertionError('Feature count mismatch')
     return result
@@ -166,7 +164,7 @@ class DQNAgent:
 
     def action(self, obs:dict, epsilon:float=0., *, rng=None)->str:
         source=rng if rng is not None else self.rng
-        allowed=ACTIONS if self.encoder == LEGACY_DQN_ENCODER else tuple(obs['legal_actions'])
+        allowed=tuple(obs['legal_actions'])
         if not allowed: raise ValueError('No legal action')
         if source.random()<epsilon:
             return source.choice(allowed)
@@ -203,12 +201,9 @@ class DQNAgent:
         estimate=self.online(states).gather(1,actions[:,None]).squeeze(1)
         with torch.no_grad():
             next_q=self.target(next_states)
-            if self.encoder == DQN_ENCODER:
-                mask=next_states[:,-len(ACTIONS):].bool()
-                next_max=next_q.masked_fill(~mask,-torch.inf).max(dim=1).values
-                next_max=torch.where(mask.any(dim=1),next_max,torch.zeros_like(next_max))
-            else:
-                next_max=next_q.max(dim=1).values
+            mask=next_states[:,-len(ACTIONS):].bool()
+            next_max=next_q.masked_fill(~mask,-torch.inf).max(dim=1).values
+            next_max=torch.where(mask.any(dim=1),next_max,torch.zeros_like(next_max))
             target=rewards+self.gamma*(1.-terminated)*next_max
         loss=F.smooth_l1_loss(estimate,target)
         self.optimizer.zero_grad(set_to_none=True)
@@ -244,7 +239,9 @@ class DQNAgent:
         if not isinstance(weights,dict) or not isinstance(weights.get('0.weight'),torch.Tensor) or weights['0.weight'].ndim!=2:
             raise ValueError('Incompatible DQN state_dict')
         if encoder is None:
-            encoder={LEGACY_OBS_SIZE:LEGACY_DQN_ENCODER,OBS_SIZE:DQN_ENCODER}.get(weights['0.weight'].shape[1])
+            encoder=DQN_ENCODER
+        if encoder != DQN_ENCODER or weights['0.weight'].shape[1] != OBS_SIZE:
+            raise ValueError('Incompatible DQN encoder: 449 features required')
         agent=cls(hidden_size=hidden_size,device=device,encoder=encoder)
         if set(weights)!=set(agent.online.state_dict()):
             raise ValueError('Incompatible DQN state_dict')

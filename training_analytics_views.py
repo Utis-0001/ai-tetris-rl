@@ -36,7 +36,7 @@ class TrainingAnalyticsViews:
 
     def _analytics_variants(self):
         return tuple(v for v in (self.summary or {}).get('variants', [])
-                     if v in ('B0', 'B1', 'B2', 'DQN'))
+                     if v in ('Q', 'DQN'))
 
     def _draw_analytics_variants(self):
         variants = self._analytics_variants()

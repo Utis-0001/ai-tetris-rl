@@ -27,7 +27,7 @@ from .q_learning import QLearningAgent
 from .random_agent import RandomAgent
 from .state_encoder import ENCODER_VERSION, encode_state
 
-EXPERIMENT_VERSION = "tetris-v0.4.0-stage3"
+EXPERIMENT_VERSION = "tetris-stage58-q-learning-v1"
 TRAIN_FIELDS = (
     "episode", "environment_seed", "epsilon", "score", "lines", "pieces",
     "steps", "total_reward", "terminated", "truncated", "unique_states", "q_updates",
@@ -125,12 +125,14 @@ def train_q_learning(options: TrainingOptions, *, report_every: int = 0) -> tupl
         total_reward = 0.0
         while True:
             state = encode_state(obs, version=agent.encoder_version)
-            action = agent.choose_action(state, epsilon=epsilon)
+            action = agent.choose_action(state, epsilon=epsilon,
+                                         allowed_actions=env.game.legal_actions())
             obs, reward, terminated, truncated, _ = env.step(action)
             # Time-limit truncation may bootstrap (underlying MDP continues).
             # True game-over termination does not bootstrap.
             agent.update(state, action, reward,
-                         encode_state(obs, version=agent.encoder_version), terminated=terminated)
+                         encode_state(obs, version=agent.encoder_version), terminated=terminated,
+                         next_allowed_actions=env.game.legal_actions() if not terminated else None)
             total_reward += reward
             if terminated or truncated:
                 row = _episode_summary(episode=index + 1, seed=env_seed,
@@ -169,7 +171,8 @@ def evaluate_policy(agent: QLearningAgent, *, episodes: int, seed: int,
         while True:
             action = (random_agent.choose_action(obs) if random_agent is not None
                       else agent.choose_action(encode_state(obs, version=agent.encoder_version),
-                                               epsilon=0.0, rng=policy_rng))
+                                               epsilon=0.0, rng=policy_rng,
+                                               allowed_actions=env.game.legal_actions()))
             obs, reward, terminated, truncated, _ = env.step(action)
             total_reward += reward
             if terminated or truncated:
@@ -203,7 +206,7 @@ def export_training(out: str | Path, *, agent: QLearningAgent,
     _write_csv(dest / "train_episodes.csv", TRAIN_FIELDS, training)
     _write_csv(dest / "eval_episodes.csv", EVAL_FIELDS, evaluation)
     _write_csv(dest / "random_eval_episodes.csv", EVAL_FIELDS, baseline)
-    agent.save(dest / "model.json", training_config=asdict(options))
+    agent.save(dest / "model.json", training_config={**asdict(options), 'policy_variant': 'Q'})
     with (dest / "summary.json").open("x", encoding="utf-8") as stream:
         json.dump(summary, stream, indent=2, ensure_ascii=False, allow_nan=False)
         stream.write("\n")

@@ -21,7 +21,7 @@ from .run_q_learning import TrainingOptions, _disjoint_seed_ranges
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / 'training_outputs'
-POLICY_OPTIONS = ('B0', 'B1', 'B2', 'ALL')
+POLICY_OPTIONS = ('Q',)
 ALGORITHM_OPTIONS = ('q_learning', 'dqn')
 LAB_EVENT_PREFIX = 'LAB_EVENT '
 
@@ -30,7 +30,7 @@ LAB_EVENT_PREFIX = 'LAB_EVENT '
 class LabSettings:
     algorithm: str = 'q_learning'
     model_name: str = 'Q-Learning experiment'
-    policy: str = 'B0'
+    policy: str = 'Q'
     episodes: int = 200
     eval_episodes: int = 30
     alpha: float = 0.15
@@ -64,11 +64,11 @@ class LabSettings:
             import re
             if (type(self.parent_run_id) is not str
                     or not re.fullmatch(r'lab_[A-Za-z0-9_]{1,100}', self.parent_run_id)
-                    or self.parent_variant not in (('DQN',) if self.algorithm == 'dqn' else ('B0','B1','B2'))
-                    or self.policy != (self.parent_variant if self.algorithm == 'q_learning' else 'B0')):
+                    or self.parent_variant not in (('DQN',) if self.algorithm == 'dqn' else ('Q',))
+                    or self.policy != 'Q'):
                 raise ValueError('Invalid continuation model selection')
         if self.policy not in POLICY_OPTIONS:
-            raise ValueError('Choose B0, B1, B2 or ALL')
+            raise ValueError('Only the current Q-Learning policy is supported')
         if type(self.episodes) is not int or not 1 <= self.episodes <= 100_000:
             raise ValueError('Training episodes must be 1..100000 per policy')
         if type(self.eval_episodes) is not int or not 1 <= self.eval_episodes <= 1000:
@@ -175,7 +175,13 @@ def completed_lab_runs(root: Path = OUTPUT_ROOT, *, limit: int = 6) -> list[dict
             if not isinstance(name, str) or len(name) > 40 or not name.strip():
                 continue
             variants = summary.get('variants', [])
-            if not isinstance(variants, list) or not variants or any(v not in POLICY_OPTIONS + ('DQN',) for v in variants):
+            if not isinstance(variants, list) or variants not in (['Q'], ['DQN']):
+                continue
+            from .env import REWARD_VERSION
+            from .state_encoder import ENCODER_VERSION
+            from .dqn_config import DQN_ENCODER
+            if (summary.get('encoder') != (DQN_ENCODER if algorithm == 'dqn' else ENCODER_VERSION)
+                    or summary.get('runtime', {}).get('reward_version') != REWARD_VERSION):
                 continue
             if not all((folder / (f'model_DQN.pt' if v == 'DQN' else f'model_{v}.json')).is_file() for v in variants):
                 continue

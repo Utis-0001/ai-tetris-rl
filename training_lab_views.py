@@ -51,7 +51,7 @@ class TrainingLabViews:
             self._text('No trained models yet.', 500, 218, center=True, color=ACCENT)
             self._text('Choose NEW MODEL to train, or IMPORT ZIP to load teammate results.',
                        500, 259, center=True, color=MUTED, small=True)
-            self._text('Existing Stage 3 research models are not automatically imported.',
+            self._text('Only current Q-Learning and DQN models appear here.',
                        500, 291, center=True, color=MUTED, small=True)
         else:
             total_pages = (len(runs) + 5) // 6
@@ -175,23 +175,16 @@ class TrainingLabViews:
                        else 'AI TETRIS - Q-LEARNING PARAMETERS',
                        f'Model: {self.model_name} | '+('Add episodes to saved weights' if self.continue_parent_run else 'Configure before training'))
         self._text(('ADD EPISODES TO SAVED MODEL' if self.continue_parent_run else
-                    'DEEP Q-NETWORK' if dqn else 'ADVANCED Q-LEARNING STRATEGY'),
+                    'DEEP Q-NETWORK' if dqn else 'Q-LEARNING PARAMETERS'),
                    92, 119, color=ACCENT, small=True)
-        toggle = ('Advanced DQN: ON' if self.advanced else 'Advanced DQN: OFF') if dqn else (
-            'Advanced: ON' if self.advanced else 'Advanced: OFF')
-        self._button(toggle, 89, 137, 300, 42,
-                     lambda: setattr(self,'advanced',not self.advanced),selected=self.advanced)
-        if not dqn and self.advanced:
-            for index, (policy, label) in enumerate((('B0','B0'),('B1','B1'),
-                                                      ('B2','B2'),('ALL','Compare'))):
-                self._button(label,404+index*126,137,115,42,
-                             lambda p=policy:setattr(self,'policy',p),
-                             selected=self.policy==policy)
-        elif dqn:
+        if dqn:
+            toggle = 'Advanced DQN: ON' if self.advanced else 'Advanced DQN: OFF'
+            self._button(toggle, 89, 137, 300, 42,
+                         lambda: setattr(self,'advanced',not self.advanced),selected=self.advanced)
             self._text('Neural network / Experience Replay / Target Network',
                        418,147,color=MUTED,small=True)
         else:
-            self._text(f'Q-Learning policy: {self.policy}',432,148,color=MUTED,small=True)
+            self._text('Legal-action masking enabled',94,148,color=MUTED,small=True)
         fields = (DQN_ADVANCED_FIELDS if self.advanced else DQN_FIELDS) if dqn else FIELDS
         self.input_rects={}
         for row,entries in enumerate(fields):
@@ -367,18 +360,6 @@ class TrainingLabViews:
         self._button('Back to Lobby', 645, 610, 263, 46, self.back)
 
 
-    def _draw_continue_choose(self):
-        self.app.title('AI TETRIS - CONTINUE TRAINING',
-                       'Choose which trained policy to extend; original models are preserved.')
-        self._text('CHOOSE THE Q-TABLE TO CONTINUE', 95, 150, color=ACCENT)
-        for i, variant in enumerate((self.summary or {}).get('variants', [])):
-            self._button(f'Continue {variant}', 120+i*265, 292, 238, 64,
-                         lambda v=variant: self.choose_continuation_variant(v))
-        self._text('Each policy receives its own new version and additional episodes.',
-                   500, 420, color=MUTED, small=True, center=True)
-        self._button('Back to Model', 315, 560, 370, 53,
-                     self.cancel_continuation_choice)
-
     def _draw_confirm_delete(self):
         saved_name = (self.summary or {}).get('lab_config', {}).get('model_name', 'Unknown model')
         self.app.title('AI TETRIS - CONFIRM MODEL REMOVAL',
@@ -404,8 +385,6 @@ class TrainingLabViews:
             self._draw_monitor()
         elif self.status == 'confirm_delete':
             self._draw_confirm_delete()
-        elif self.status == 'continue_choose':
-            self._draw_continue_choose()
         elif self.status == 'analytics':
             self._draw_analytics()
         else:

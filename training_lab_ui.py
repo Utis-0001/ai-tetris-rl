@@ -76,7 +76,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
         self.analytics_tab = 'curves'
         self.analytics_phase = 'train'
         self.analytics_metric = 'total_reward'
-        self.analytics_variant = 'B0'
+        self.analytics_variant = 'Q'
         self.analytics_page = 0
         self.analytics_selected = 0
         self.analytics_sort = 'magnitude'
@@ -175,7 +175,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
         self.continue_parent_variant = None
         self.model_name = ''
         self.algorithm = None
-        self.policy = 'B2'  # New GUI drafts use legal-action masking by default.
+        self.policy = 'Q'
         self.advanced = False
         self.values = {k: str(v) for k, v in asdict(LabSettings()).items()
                        if k not in ('policy', 'visualize', 'algorithm', 'model_name', 'parent_run_id', 'parent_variant')}
@@ -245,12 +245,11 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
             self.err = 'Cannot extend a model during training.'
             return
         variants = [v for v in self.summary.get('variants', [])
-                    if v in ('B0', 'B1', 'B2', 'DQN')]
-        if len(variants) == 1:
+                    if v in ('Q', 'DQN')]
+        if variants:
             self.choose_continuation_variant(variants[0])
-        elif variants:
-            self.status = 'continue_choose'
-            self.err = ''
+        else:
+            self.err = 'This model is not compatible with Stage 5.8.'
 
     def choose_continuation_variant(self, variant):
         if (self.result_dir is None or self.summary is None
@@ -280,8 +279,8 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
             self.continue_parent_variant = variant
             self.algorithm = cfg['algorithm']
             self.model_name = cfg['model_name']
-            self.policy = variant if variant != 'DQN' else 'B0'
-            self.advanced = self.algorithm == 'q_learning' and variant != 'B0'
+            self.policy = 'Q'
+            self.advanced = False
             self.visualize = bool(cfg.get('visualize', True))
             self.status = 'setup'
             self.setup_page = 'parameters'
@@ -292,10 +291,6 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
                          'Original model stays unchanged.')
         except (OSError, KeyError, TypeError, ValueError) as exc:
             self.err = f'Cannot continue model: {exc}'
-
-    def cancel_continuation_choice(self):
-        self.status = 'done'
-        self.err = ''
 
     def export_qtable_data(self):
         if self.status != 'analytics' or self.result_dir is None:
@@ -589,7 +584,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
         try:
             from rl.env import TetrisEnv, reward_for_saved_run
             from rl.q_learning import QLearningAgent
-            from rl.run_policy_ablation import MODEL_CONFIG_KEY
+            from rl.q_training import MODEL_CONFIG_KEY
             path = self.result_dir / (f'model_{policy}.pt' if policy=='DQN' else f'model_{policy}.json')
             if path.is_symlink() or path.resolve().parent != OUTPUT_ROOT.joinpath(self.result_dir.name).resolve():
                 raise ValueError('Unsafe model path')
@@ -605,9 +600,8 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
                     raise ValueError('Model policy does not match chosen replay')
             seed = max(int(config['seed']) + int(config['episodes']),
                        int(config['eval_seed']) + int(config['eval_episodes'])) + 100_000
-            # Historical models use their original seeded piece distribution.
-            from piece_randomizer import version_for_saved_run
-            version = version_for_saved_run(self.summary)
+            from piece_randomizer import DEFAULT_RANDOMIZER
+            version = DEFAULT_RANDOMIZER
             env = TetrisEnv(frame_dt=float(config['frame_dt']),
                             max_steps=int(config['max_steps']),
                             piece_randomizer=version,
@@ -630,7 +624,6 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
     def _tick_replay(self, dt):
         if self.replay_env is None or self.replay_agent is None:
             return
-        from rl.policy_variants import choose_policy_action
         from rl.state_encoder import encode_state
         try:
             speed = float(self.values['speed'])
@@ -652,11 +645,9 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
             if self.replay_policy == 'DQN':
                 action = self.replay_agent.action(obs,epsilon=0.0,rng=self.replay_rng)
             else:
-                action = choose_policy_action(self.replay_agent,
-                                              encode_state(obs, version=self.replay_agent.encoder_version),
-                                              policy=self.replay_policy,
-                                              epsilon=0.0, rng=self.replay_rng,
-                                              game=env.game)
+                action = self.replay_agent.choose_action(
+                    encode_state(obs), epsilon=0.0, rng=self.replay_rng,
+                    allowed_actions=env.game.legal_actions())
             env.step(action)
             self.last_frame = game_snapshot(env.game, policy=self.replay_policy,
                                             phase='replay', episode=self.replay_seed,

@@ -151,7 +151,7 @@ class Store:
             if not isinstance(model,dict) or not required.issubset(model):
                 raise ValueError('AI record requires training metadata')
         rows=self.scores()
-        row={'name':name.strip()[:16], 'type':kind, 'score':score, 'lines':lines, 'pieces':pieces,
+        row={'name':name.strip()[:40 if kind=='ai' else 16], 'type':kind, 'score':score, 'lines':lines, 'pieces':pieces,
              'date':datetime.now(timezone.utc).isoformat(timespec='seconds'), 'ruleset':'single-v0.2.1-iid'}
         if seconds is not None:
             if type(seconds) is not int or seconds<0: raise ValueError('Invalid duration')

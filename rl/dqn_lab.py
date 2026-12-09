@@ -19,7 +19,7 @@ from .experiment_metadata import training_provenance
 from .dqn_config import DQN_ENCODER
 from .diagnostics import EpisodeTracker
 from .env import ACTIONS, TetrisEnv
-from .run_policy_ablation import ACTION_FIELDS, EPISODE_FIELDS
+from .q_training import ACTION_FIELDS, EPISODE_FIELDS
 from .run_q_learning import _episode_summary, _metrics
 
 TRAIN_COLUMNS = ('episode','environment_seed','epsilon','score','lines','pieces','steps',
@@ -51,7 +51,7 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
     # Thread control is process-local (this is the training child).
     import torch
     torch.set_num_threads(1)
-    encoder=parent.summary['encoder'] if parent else DQN_ENCODER
+    encoder=DQN_ENCODER
     agent=DQNAgent(encoder=encoder,hidden_size=opt.dqn_hidden_size,lr=opt.dqn_lr,
                    gamma=opt.gamma,seed=opt.seed,buffer_size=opt.dqn_buffer_size,
                    batch_size=opt.dqn_batch_size,warmup=opt.dqn_warmup,
@@ -149,9 +149,9 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
     _csv(stage/'action_counts.csv',ACTION_FIELDS,action_rows)
     runtime = training_provenance(algorithm='dqn',encoder=encoder)
     if parent is not None:
-        from .env import LEGACY_REWARD_VERSION
-        runtime['reward_version'] = (parent.summary.get('runtime') or {}).get('reward_version', LEGACY_REWARD_VERSION)
-        runtime['reward_new_holes_column'] = ('R1 combined bounded placement adjustment' if parent.reward.bounded_quality else 'Legacy new hole penalty only')
+        from .env import REWARD_VERSION
+        runtime['reward_version'] = REWARD_VERSION
+        runtime['reward_new_holes_column'] = 'R1 combined bounded placement adjustment'
         runtime['reward_config'] = asdict(parent.reward)
         runtime['piece_randomizer'] = parent.piece_randomizer
     summary=dict(experiment='tetris-stage5-dqn-v1',
@@ -165,7 +165,7 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
                  device_used=agent.device,gradient_updates=agent.updates,
                  runtime=runtime,
                  interpretation='independent_dqn_training_same_tetris_reward_and_action_space')
-    runtime['action_masking'] = encoder == DQN_ENCODER
+    runtime['action_masking'] = True
     if parent is not None:
         summary['continuation'] = parent.lineage(opt.episodes)
         summary['warm_start'] = 'weights only; fresh optimizer, replay buffer and RNG'

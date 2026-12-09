@@ -6,7 +6,7 @@ UI must never label either interpretation as fact.
 """
 from __future__ import annotations
 
-from .state_encoder import PIECES, ENCODER_VERSION, LEGACY_ENCODER_VERSION, V2_ENCODER_VERSION
+from .state_encoder import PIECES, ENCODER_VERSION
 from .env import ACTIONS
 
 SORT_MODES = ('magnitude', 'best', 'state')
@@ -14,10 +14,8 @@ _SORT_LABELS = {'magnitude': 'Largest |Q|', 'best': 'Highest best Q', 'state': '
 
 
 def _ranges(encoder: str):
-    if encoder in (ENCODER_VERSION,V2_ENCODER_VERSION):
+    if encoder == ENCODER_VERSION:
         return ('0-1', '2-3', '4-5', '6-7', '8+'), ('0-3', '4-7', '8-11', '12-15', '16+')
-    if encoder == LEGACY_ENCODER_VERSION:
-        return ('0', '1-2', '3-4', '5-6', '7+'), ('0-6', '7-13', '14+')
     raise ValueError('Unsupported Q-Table state encoder')
 
 
@@ -37,8 +35,7 @@ def readable_state(state: tuple[int, ...], encoder: str) -> dict[str, str]:
         'bumpiness': ('0-6', '7-15', '16+')[bump],
         'hold': 'Used' if hold else 'Ready',
     }
-    if encoder == ENCODER_VERSION:
-        result.update(x_offset=str(state[9]),valley=xb[state[10]],lock_phase=('Air','Ground','Near lock')[state[11]])
+    result.update(x_offset=str(state[9]),valley=xb[state[10]],lock_phase=('Air','Ground','Near lock')[state[11]])
     return result
 
 

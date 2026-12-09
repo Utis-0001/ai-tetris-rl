@@ -19,15 +19,13 @@ from game import Game
 from piece_randomizer import DEFAULT_RANDOMIZER, SUPPORTED_RANDOMIZERS
 
 REWARD_VERSION = "bounded-placement-quality-v3"
-R0_REWARD_VERSION = "lock-and-new-holes-v2"
-LEGACY_REWARD_VERSION = "line-clear-only-v1"
 
 ACTIONS = ("noop", "left", "right", "cw", "ccw", "down", "drop", "hold")
 
 
 @dataclass(frozen=True)
 class RewardConfig:
-    """R1 bounded placement quality; old rewards preserved for saved runs."""
+    """R1 bounded placement quality."""
 
     step_penalty: float = -0.002
     invalid_action_penalty: float = -0.05
@@ -36,7 +34,6 @@ class RewardConfig:
     new_hole_penalty: float = -0.5
     max_height_penalty: float = -0.1
     bumpiness_penalty: float = -0.05
-    bounded_quality: bool = True
     quality_min: float = 0.0
     quality_max: float = 1.5
     line_clear_rewards: tuple[float, float, float, float, float] = (
@@ -59,57 +56,40 @@ class RewardConfig:
                for value in values):
             raise ValueError("reward values must be finite numbers")
 
-        if type(self.bounded_quality) is not bool or self.quality_min > self.quality_max:
+        if self.quality_min > self.quality_max:
             raise ValueError('Invalid quality bounds')
-
-    @classmethod
-    def r0(cls):
-        return cls(step_penalty=-.01, game_over_penalty=-10., new_hole_penalty=-.2,
-                   max_height_penalty=0., bumpiness_penalty=0., bounded_quality=False)
 
     def placement_components(self, pieces, hole_delta, height_delta, bump_delta):
         base = self.piece_lock_reward * pieces
-        if not self.bounded_quality:
-            return base, self.new_hole_penalty * max(0, hole_delta)
         if not pieces:
             return 0., 0.
         raw = base + self.new_hole_penalty*hole_delta + self.max_height_penalty*height_delta + self.bumpiness_penalty*bump_delta
         return base, max(self.quality_min*pieces, min(self.quality_max*pieces, raw))-base
 
-    @classmethod
-    def legacy(cls) -> "RewardConfig":
-        """Original reward used by Stage 2 through Stage 5.4 experiments."""
-        from dataclasses import replace
-        return replace(cls.r0(), piece_lock_reward=0., new_hole_penalty=0.)
 
 
 def reward_for_saved_run(summary: dict[str, Any]) -> RewardConfig:
     """Read versioned rewards for a completed Training Lab run (no mutation).
 
-    Old summaries have no reward_version, so they must use the old weights.
-    Unknown future versions fail closed rather than silently changing a replay.
+    Models without the current reward version are rejected.
     """
     if not isinstance(summary, dict):
         raise ValueError('Invalid saved run summary')
     runtime = summary.get('runtime') or {}
     if not isinstance(runtime, dict):
         raise ValueError('Invalid reward runtime metadata')
-    version = runtime.get('reward_version', LEGACY_REWARD_VERSION)
+    version = runtime.get('reward_version')
     if version == REWARD_VERSION:
         return RewardConfig()
-    if version == R0_REWARD_VERSION:
-        return RewardConfig.r0()
-    if version == LEGACY_REWARD_VERSION:
-        return RewardConfig.legacy()
-    raise ValueError(f'Unsupported reward version: {version!r}')
+    raise ValueError(f'Incompatible reward version: {version!r}; R1 required')
 
 
 class TetrisEnv:
     """Single-player, deterministic-with-seed Tetris environment.
 
     The raw observation contains the 20x10 board, active piece, position,
-    hold/next pieces and board features.  Discretization for tabular
-    Q-Learning is intentionally postponed to Stage 3.
+    hold/next pieces and board features. Tabular Q-Learning encodes this
+    observation with the current 12-field state encoder.
 
     ``terminated`` means game-over (top-out); ``truncated`` means the step
     budget was reached, with no game-over. Call reset() after either event.

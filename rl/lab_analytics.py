@@ -21,7 +21,7 @@ MAX_ROWS = 300_000  # Evaluation may have three variants; train is per variant.
 MAX_POINTS = 320
 METRICS = ('total_reward', 'score', 'lines', 'epsilon', 'steps',
            'unique_states', 'q_updates', 'mean_loss')
-VALID_POLICIES = ('B0', 'B1', 'B2', 'DQN')
+VALID_POLICIES = ('Q', 'DQN')
 
 
 def _inside_run(folder: Path, root: Path) -> Path:
@@ -170,7 +170,7 @@ class QTableReport:
 
 
 def load_qtable(folder: Path, variant: str, *, root: Path = OUTPUT_ROOT) -> QTableReport:
-    if variant not in ('B0', 'B1', 'B2'):
+    if variant != 'Q':
         raise ValueError('DQN has no Q-Table; it uses neural network weights')
     filename = f'model_{variant}.json'
     path = _readable_file(folder, filename, root, 32 * 1024 * 1024)

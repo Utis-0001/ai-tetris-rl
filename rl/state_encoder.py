@@ -1,8 +1,4 @@
-"""Lossy, bounded discrete state encoder for the first tabular Q-Learning agent.
-
-V3 adds position offset, valley location and lock phase. Still lossy,
-not a full Markov state. V1/V2 retain their exact historical meaning.
-"""
+"""Current 12-field discrete state encoder for tabular Q-Learning."""
 
 from __future__ import annotations
 
@@ -10,25 +6,21 @@ from collections.abc import Mapping
 
 from pieces import SHAPES
 
-LEGACY_ENCODER_VERSION = "tetris-tabular-v1"
-V2_ENCODER_VERSION = "tetris-tabular-v2"
 ENCODER_VERSION = "tetris-tabular-v3"
-SUPPORTED_ENCODERS = (LEGACY_ENCODER_VERSION, V2_ENCODER_VERSION, ENCODER_VERSION)
+SUPPORTED_ENCODERS = (ENCODER_VERSION,)
 PIECES = tuple(SHAPES)
 BASE_STATE_FIELDS = (
     "piece", "x_band", "y_band", "rotation", "holes_band",
     "aggregate_height_band", "max_height_band", "bumpiness_band", "hold_used",
 )
-V2_STATE_LIMITS = (len(PIECES), 5, 5, 4, 3, 4, 3, 3, 2)
 STATE_FIELDS = BASE_STATE_FIELDS + ("x_offset", "valley_band", "lock_phase")
-STATE_LIMITS = V2_STATE_LIMITS + (2, 5, 3)
-LEGACY_STATE_LIMITS = (len(PIECES), 5, 3, 4, 3, 4, 3, 3, 2)
+STATE_LIMITS = (len(PIECES), 5, 5, 4, 3, 4, 3, 3, 2, 2, 5, 3)
 
 
 def fields_for_encoder(version):
     if version not in SUPPORTED_ENCODERS:
         raise ValueError('Unknown encoder')
-    return STATE_FIELDS if version == ENCODER_VERSION else BASE_STATE_FIELDS
+    return STATE_FIELDS
 
 
 def _band(value: int, cutoffs: tuple[int, ...]) -> int:
@@ -59,8 +51,8 @@ def encode_state(observation: Mapping, *, version: str = ENCODER_VERSION) -> tup
         raise ValueError("hold_used must be boolean")
     state = (
         PIECES.index(kind),
-        _band(x, (1, 3, 5, 7) if version == LEGACY_ENCODER_VERSION else (2, 4, 6, 8)),
-        _band(y, (7, 14) if version == LEGACY_ENCODER_VERSION else (4, 8, 12, 16)),
+        _band(x, (2, 4, 6, 8)),
+        _band(y, (4, 8, 12, 16)),
         rotation,
         _band(features[0], (1, 4)),
         _band(features[1], (20, 45, 80)),
@@ -68,12 +60,11 @@ def encode_state(observation: Mapping, *, version: str = ENCODER_VERSION) -> tup
         _band(features[3], (7, 16)),
         int(observation["hold_used"]),
     )
-    if version == ENCODER_VERSION:
-        board = observation['board']
-        heights = [next((len(board)-y for y,row in enumerate(board) if row[c] is not None),0) for c in range(10)]
-        valley = min(range(5), key=lambda k:(heights[2*k]+heights[2*k+1],abs(k-2),k))
-        phase = 0 if not observation['grounded'] else (2 if observation['lock_elapsed'] >= .3 or observation['lock_resets'] >= 15 else 1)
-        state += (max(0,min(9,x))%2,valley,phase)
+    board = observation['board']
+    heights = [next((len(board)-y for y,row in enumerate(board) if row[c] is not None),0) for c in range(10)]
+    valley = min(range(5), key=lambda k:(heights[2*k]+heights[2*k+1],abs(k-2),k))
+    phase = 0 if not observation['grounded'] else (2 if observation['lock_elapsed'] >= .3 or observation['lock_resets'] >= 15 else 1)
+    state += (max(0,min(9,x))%2,valley,phase)
     if not valid_state(state, version=version):
         raise AssertionError("Encoder returned an invalid discrete state")
     return state
@@ -82,7 +73,7 @@ def encode_state(observation: Mapping, *, version: str = ENCODER_VERSION) -> tup
 def valid_state(state: object, *, version: str = ENCODER_VERSION) -> bool:
     if version not in SUPPORTED_ENCODERS:
         return False
-    limits = LEGACY_STATE_LIMITS if version == LEGACY_ENCODER_VERSION else V2_STATE_LIMITS if version == V2_ENCODER_VERSION else STATE_LIMITS
+    limits = STATE_LIMITS
     return (
         isinstance(state, (tuple, list))
         and len(state) == len(limits)
