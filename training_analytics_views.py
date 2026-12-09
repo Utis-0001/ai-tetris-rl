@@ -36,7 +36,7 @@ class TrainingAnalyticsViews:
 
     def _analytics_variants(self):
         return tuple(v for v in (self.summary or {}).get('variants', [])
-                     if v in ('B0', 'B1', 'B2', 'DQN'))
+                     if v in ('Q', 'DQN'))
 
     def _draw_analytics_variants(self):
         variants = self._analytics_variants()
@@ -224,7 +224,7 @@ class TrainingAnalyticsViews:
                          lambda n=index: setattr(self, 'analytics_action_group', n),
                          selected=index == group_idx)
         self._text(f"Fixed state: {readable['piece']}  Y={readable['y']}  "
-                   f"Rotation={readable['rotation']}  Hold={readable['hold']}",
+                   f"Rotation={readable['rotation']}  Hold={readable['hold']}" + (f"  Xoff={readable['x_offset']} Valley={readable['valley']} {readable['lock_phase']}" if 'valley' in readable else ''),
                    97, 375, small=True)
         self._text(f"Holes={readable['holes']}  Total height={readable['height']}  "
                    f"Max={readable['maximum']}  Bump={readable['bumpiness']}",

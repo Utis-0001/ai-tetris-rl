@@ -40,7 +40,7 @@ class DQNConfigTests(unittest.TestCase):
         original=list(map(list,obs['board']))
         x=vectorize(obs)
         self.assertEqual(len(x),OBS_SIZE)
-        self.assertEqual(OBS_SIZE,436)
+        self.assertEqual(OBS_SIZE,449)
         self.assertTrue(all(isinstance(v,float) for v in x))
         self.assertEqual(obs['board'],original)
         self.assertEqual(x,vectorize(obs))

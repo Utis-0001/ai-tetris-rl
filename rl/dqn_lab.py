@@ -19,7 +19,7 @@ from .experiment_metadata import training_provenance
 from .dqn_config import DQN_ENCODER
 from .diagnostics import EpisodeTracker
 from .env import ACTIONS, TetrisEnv
-from .run_policy_ablation import ACTION_FIELDS, EPISODE_FIELDS
+from .q_training import ACTION_FIELDS, EPISODE_FIELDS
 from .run_q_learning import _episode_summary, _metrics
 
 TRAIN_COLUMNS = ('episode','environment_seed','epsilon','score','lines','pieces','steps',
@@ -51,7 +51,8 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
     # Thread control is process-local (this is the training child).
     import torch
     torch.set_num_threads(1)
-    agent=DQNAgent(hidden_size=opt.dqn_hidden_size,lr=opt.dqn_lr,
+    encoder=DQN_ENCODER
+    agent=DQNAgent(encoder=encoder,hidden_size=opt.dqn_hidden_size,lr=opt.dqn_lr,
                    gamma=opt.gamma,seed=opt.seed,buffer_size=opt.dqn_buffer_size,
                    batch_size=opt.dqn_batch_size,warmup=opt.dqn_warmup,
                    target_update=opt.dqn_target_update,
@@ -61,7 +62,7 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
             parent.summary['training_config'])
         if opt.dqn_hidden_size != prior_opts.dqn_hidden_size:
             raise ValueError('DQN hidden layer size must match parent model')
-        saved = DQNAgent.load(parent.model_file, hidden_size=opt.dqn_hidden_size, device='cpu')
+        saved = DQNAgent.load(parent.model_file, hidden_size=opt.dqn_hidden_size, device='cpu',encoder=encoder)
         # Warm start ONLY neural weights. Adam moments, replay and RNG reset.
         agent.online.load_state_dict(saved.online.state_dict())
         agent.target.load_state_dict(saved.online.state_dict())
@@ -146,23 +147,25 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
     _csv(stage/'train_episodes_DQN.csv',TRAIN_COLUMNS,train)
     _csv(stage/'evaluation_episodes.csv',EPISODE_FIELDS,eval_rows)
     _csv(stage/'action_counts.csv',ACTION_FIELDS,action_rows)
-    runtime = training_provenance(algorithm='dqn',encoder=DQN_ENCODER)
+    runtime = training_provenance(algorithm='dqn',encoder=encoder)
     if parent is not None:
-        from .env import LEGACY_REWARD_VERSION
-        runtime['reward_version'] = (parent.summary.get('runtime') or {}).get('reward_version', LEGACY_REWARD_VERSION)
+        from .env import REWARD_VERSION
+        runtime['reward_version'] = REWARD_VERSION
+        runtime['reward_new_holes_column'] = 'R1 combined bounded placement adjustment'
         runtime['reward_config'] = asdict(parent.reward)
         runtime['piece_randomizer'] = parent.piece_randomizer
     summary=dict(experiment='tetris-stage5-dqn-v1',
                  interface='in_game_training_lab_v1',algorithm='deep_q_network',
-                 encoder=DQN_ENCODER,mode='continue' if parent else 'train',variants=['DQN'],
+                 encoder=encoder,mode='continue' if parent else 'train',variants=['DQN'],
                  training_config=asdict(opt),lab_config=asdict(settings),
                  train_results={'DQN':_metrics(train)},results={'DQN':eval_metrics},
-                 neural_network=dict(type='mlp',input_features=436,
+                 neural_network=dict(type='mlp',input_features=agent.input_size,
                                      hidden_size=opt.dqn_hidden_size,actions=len(ACTIONS)),
                  model_format='torch_state_dict_weights_only',
                  device_used=agent.device,gradient_updates=agent.updates,
                  runtime=runtime,
                  interpretation='independent_dqn_training_same_tetris_reward_and_action_space')
+    runtime['action_masking'] = True
     if parent is not None:
         summary['continuation'] = parent.lineage(opt.episodes)
         summary['warm_start'] = 'weights only; fresh optimizer, replay buffer and RNG'

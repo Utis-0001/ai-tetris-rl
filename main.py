@@ -28,6 +28,7 @@ class App:
         self.detail_scroll=0; self.elapsed=0; self.games=[]; self.controllers=[]; self.battle=None
         self.data_stats=None
         self.lab=None
+        self.ai=None; self.ai_models=[]; self.ai_speed=8.0; self.ai_accumulator=0.0
 
     def t(self,key,**values):return translate(key,**values)
     def text(self,t,x,y,**kw):self.ui.text(t,x,y,**kw)
@@ -52,11 +53,28 @@ class App:
         self.mode='training_lab'
         self.message=''
     def start(self, battle=False):
+        if battle:self.ai=None
+        if not battle and self.ai is None:
+            self.ai_accumulator=0.0
         self.battle=Battle() if battle else None
         self.games=self.battle.games if battle else [Game()]
         self.controllers=([Controller(self.controls['multi'][f'p{i+1}']) for i in range(2)] if battle
                           else [Controller(self.controls['single'])])
         self.elapsed=0; self.mode='play'; self.message=''
+    def choose_single(self):
+        self.mode='single_choice'; self.ai=None; self.message=''
+    def choose_ai_model(self):
+        from single_ai import current_models
+        self.ai_models=current_models(); self.mode='ai_models'
+        self.message='' if self.ai_models else 'No compatible trained models. Train or import a current Q/DQN model.'
+    def start_ai(self, item):
+        from single_ai import SingleAI
+        try:self.ai=SingleAI(*item)
+        except (ValueError,OSError,KeyError,ImportError,RuntimeError) as exc:
+            self.message=f'Cannot load model: {exc}'; return
+        self.ai_accumulator=0.0; self.start()
+    def restart(self):
+        self.start(bool(self.battle))
     def pause(self):
         self.mode='pause'
         for c in self.controllers:c.reset()
@@ -66,6 +84,13 @@ class App:
     def finish(self):
         if self.battle: self.mode='result'; return
         g=self.games[0]
+        if self.ai is not None:
+            try:
+                if self.store.qualifies(g.score,g.lines):
+                    self.store.record(self.ai.name,g.score,g.lines,g.pieces,kind='ai',
+                                      model=self.ai.details(),seconds=int(self.elapsed))
+            except (ValueError,OSError,TypeError,KeyError) as exc:self.message=f'AI score could not be saved: {exc}'
+            self.mode='result'; return
         try: qualifies=self.store.qualifies(g.score,g.lines)
         except (ValueError,OSError,TypeError) as e:
             qualifies=False; self.message=self.t('leaderboard_unavailable',error=e)
@@ -179,11 +204,14 @@ class App:
             elif self.mode=='play':self.pause()
             else:self.lobby()
             return
-        if self.mode=='lobby' and k==pygame.K_RETURN:self.start()
+        if self.mode=='lobby' and k==pygame.K_RETURN:self.choose_single()
         elif self.mode=='pause' and k in (pygame.K_p,pygame.K_RETURN):self.resume()
-        elif self.mode=='result' and k in (pygame.K_r,pygame.K_RETURN):self.start(bool(self.battle))
+        elif self.mode=='result' and k in (pygame.K_r,pygame.K_RETURN):self.restart()
         elif self.mode=='play':
             if k==pygame.K_p:self.pause()
+            elif self.ai is not None and k in (pygame.K_MINUS,pygame.K_KP_MINUS):self.ai_speed=max(0.5,self.ai_speed/2)
+            elif self.ai is not None and k in (pygame.K_EQUALS,pygame.K_PLUS,pygame.K_KP_PLUS):self.ai_speed=min(64,self.ai_speed*2)
+            elif self.ai is not None:return
             else:
                 for c,g in zip(self.controllers,self.games):c.keydown(k,g)
     def update(self,dt):
@@ -192,8 +220,18 @@ class App:
             return
         if self.mode!='play':return
         self.elapsed+=dt
-        for c,g in zip(self.controllers,self.games):
-            if not g.game_over:c.update(dt,g);g.update(dt)
+        if self.ai is not None:
+            g=self.games[0];self.ai_accumulator=min(2.0,self.ai_accumulator+dt*self.ai_speed)
+            steps=0
+            while self.ai_accumulator>=0.1 and steps<64 and not g.game_over:
+                self.ai_accumulator-=0.1;steps+=1
+                try:g.act(self.ai.action(g))
+                except (ValueError,RuntimeError,KeyError) as exc:
+                    self.message=f'AI inference stopped: {exc}';self.pause();return
+                g.update(0.1)
+        else:
+            for c,g in zip(self.controllers,self.games):
+                if not g.game_over:c.update(dt,g);g.update(dt)
         if self.battle:
             self.battle.resolve()
             if self.battle.result:self.finish()
@@ -226,19 +264,26 @@ class App:
             self.board(self.games[1],527,119,27);self.panel(self.games[1],812,119,155,'p2')
         else:
             self.board(self.games[0],340,106,28);self.panel(self.games[0],655,106,180,'p1')
-            self.text(self.t('controls'),55,135,color=BLUE)
-            for i,a in enumerate(ACTIONS):self.text(f"{self.t('action_'+a)}: {self.controls['single'][a]}",55,174+i*31,font=self.ui.small)
+            if self.ai is not None:
+                self.text('AI PLAYER',55,135,color=BLUE)
+                self.text(self.ai.name[:27],55,174,font=self.ui.small)
+                self.text(self.ai.algorithm,55,207,font=self.ui.small)
+                self.text(f'Speed: {self.ai_speed:g}x',55,245,font=self.ui.small)
+                self.text('- / + to change speed',55,278,font=self.ui.small)
+            else:
+                self.text(self.t('controls'),55,135,color=BLUE)
+                for i,a in enumerate(ACTIONS):self.text(f"{self.t('action_'+a)}: {self.controls['single'][a]}",55,174+i*31,font=self.ui.small)
         if self.mode=='pause':
             overlay=pygame.Surface((W,H),pygame.SRCALPHA);overlay.fill((0,0,0,190));self.screen.blit(overlay,(0,0))
             self.text(self.t('paused'),500,220,font=self.ui.big,center=True)
             self.button(self.t('resume'),(350,275,300,48),self.resume)
-            self.button(self.t('restart_discard'),(350,335,300,48),lambda:self.start(bool(self.battle)))
+            self.button(self.t('restart_discard'),(350,335,300,48),self.restart)
             self.button(self.t('lobby_discard'),(350,395,300,48),self.lobby)
     def draw(self):
         self.buttons=[];self.screen.fill(BG)
         if self.mode=='lobby':
             self.title('T E T R I S',self.t('project_subtitle'))
-            choices=((self.t('single_player'),lambda:self.start()),
+            choices=((self.t('single_player'),self.choose_single),
                      (self.t('two_players'),lambda:self.start(True)),
                      ('AI Training Lab',self.open_training_lab),
                      (self.t('leaderboard_button'),lambda:self.show('scores')),
@@ -247,6 +292,19 @@ class App:
                      (self.t('exit'),lambda:setattr(self,'running',False)))
             for i,(label,fn) in enumerate(choices):
                 self.button(label,(320,132+i*72,360,54),fn)
+        elif self.mode=='single_choice':
+            self.title('SINGLE PLAYER','Choose who plays this game')
+            self.button('Human Player',(320,250,360,62),lambda:(setattr(self,'ai',None),self.start()))
+            self.button('AI Player',(320,335,360,62),self.choose_ai_model)
+            self.button('Back to Lobby',(320,450,360,50),self.lobby)
+        elif self.mode=='ai_models':
+            self.title('SELECT AI MODEL','Current Q-Learning and DQN models')
+            for i,item in enumerate(self.ai_models[:8]):
+                _,summary,_=item
+                name=summary['lab_config']['model_name']
+                label=f"{name[:27]}  |  {summary['algorithm']}"
+                self.button(label,(180,125+i*60,640,49),lambda item=item:self.start_ai(item))
+            self.button('Back',(380,630,240,45),self.choose_single)
         elif self.mode=='training_lab' and self.lab is not None:
             self.lab.draw()
             return
@@ -308,7 +366,8 @@ class App:
                 self.text(f'{i+1:02}',102,y+8,color=GOLD if i==0 else MUTED)
                 if i>=len(rows):self.text('-',200,y+8,color=MUTED);continue
                 row=rows[i];ai=row['type']=='ai'
-                self.text(row['name'],200,y+7,color=BLUE if ai else TEXT,font=self.namefont)
+                display_name = row['name'][:27] + ('…' if len(row['name']) > 27 else '')
+                self.text(display_name,200,y+7,color=BLUE if ai else TEXT,font=self.namefont)
                 if ai:self.buttons.append((pygame.Rect(180,y,330,39),lambda row=row:self.model(row)))
                 self.text(f"{row['score']:,}",540,y+8);self.text(row.get('lines',0),700,y+8);self.text(self.t('ai_type') if ai else self.t('human_type'),815,y+8,color=BLUE if ai else MUTED)
             self.button(self.t('back'),(380,615,240,44),self.lobby)
@@ -338,7 +397,7 @@ class App:
                 self.button(self.t('save_record'),(260,395,230,50),self.save_record)
                 self.button(self.t('skip'),(510,395,230,50),self.skip_record)
             else:
-                self.button(self.t('play_again'),(350,325,300,52),lambda:self.start(bool(self.battle)))
+                self.button(self.t('play_again'),(350,325,300,52),self.restart)
                 self.button(self.t('lobby'),(350,395,300,52),self.lobby)
         if self.message:self.text(self.message[:125],30,688,color=GOLD,font=self.ui.small)
         else:self.text(self.t('footer'),30,688,color=MUTED,font=self.ui.small)
@@ -346,7 +405,7 @@ class App:
 def main():
     pygame.init()
     try:
-        screen=pygame.display.set_mode((W,H));pygame.display.set_caption('AI Tetris V0.4.0 - Training Lab')
+        screen=pygame.display.set_mode((W,H));pygame.display.set_caption('AI Tetris')
         app=App(screen);clock=pygame.time.Clock()
         while app.running:
             dt=min(clock.tick(FPS)/1000,.1)

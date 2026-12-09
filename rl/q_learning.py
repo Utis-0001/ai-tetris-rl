@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .env import ACTIONS
-from .state_encoder import ENCODER_VERSION, SUPPORTED_ENCODERS, STATE_FIELDS, valid_state
+from .state_encoder import ENCODER_VERSION, SUPPORTED_ENCODERS, fields_for_encoder, valid_state
 
 MODEL_SCHEMA = "ai-tetris-tabular-q-v1"
 MAX_STATES = 100_000  # hard safety cap; avoid uncontrolled Q-Table growth
@@ -36,7 +36,7 @@ class QLearningAgent:
             raise ValueError("gamma must be in [0,1]")
         if type(seed) is not int:
             raise ValueError("seed must be an integer")
-        if encoder_version not in SUPPORTED_ENCODERS:
+        if encoder_version != ENCODER_VERSION:
             raise ValueError("Unknown Q-Learning state encoder")
         self.encoder_version = encoder_version
         self.alpha = float(alpha)
@@ -52,15 +52,18 @@ class QLearningAgent:
         return self.q_table.get(state, [0.0] * len(ACTIONS))
 
     def choose_action(self, state: tuple[int, ...], *, epsilon: float = 0.0,
-                      rng: random.Random | None = None) -> str:
+                      rng: random.Random | None = None,
+                      allowed_actions: tuple[str, ...] | None = None) -> str:
         if not _real(epsilon) or not 0 <= epsilon <= 1:
             raise ValueError("epsilon must be in [0,1]")
         values = self._values(state)
         random_source = self.rng if rng is None else rng
+        if not allowed_actions or any(a not in ACTIONS for a in allowed_actions):
+            raise ValueError('A nonempty legal action mask is required')
         if random_source.random() < epsilon:
-            return random_source.choice(ACTIONS)
-        maximum = max(values)
-        candidates = [index for index, value in enumerate(values) if value == maximum]
+            return random_source.choice(allowed_actions)
+        maximum = max(values[ACTIONS.index(a)] for a in allowed_actions)
+        candidates = [ACTIONS.index(a) for a in allowed_actions if values[ACTIONS.index(a)] == maximum]
         return ACTIONS[random_source.choice(candidates)]
 
     def update(self, state: tuple[int, ...], action: str, reward: float,
@@ -75,7 +78,7 @@ class QLearningAgent:
         if (not valid_state(state, version=self.encoder_version)
                 or not valid_state(next_state, version=self.encoder_version)):
             raise ValueError("Invalid discrete state")
-        if next_allowed_actions is not None:
+        if not terminated:
             if (not isinstance(next_allowed_actions, tuple) or not next_allowed_actions
                     or len(set(next_allowed_actions)) != len(next_allowed_actions)
                     or any(a not in ACTIONS for a in next_allowed_actions)):
@@ -88,8 +91,6 @@ class QLearningAgent:
         position = ACTIONS.index(action)
         if terminated:
             next_best = 0.0
-        elif next_allowed_actions is None:
-            next_best = max(self._values(next_state))
         else:
             next_values = self._values(next_state)
             next_best = max(next_values[ACTIONS.index(a)] for a in next_allowed_actions)
@@ -105,10 +106,12 @@ class QLearningAgent:
     def model_payload(self, *, training_config: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(training_config, Mapping):
             raise TypeError("training_config must be a mapping")
+        if training_config.get('policy_variant') != 'Q':
+            raise ValueError('Current Q policy metadata required')
         return {
             "schema": MODEL_SCHEMA,
             "encoder": self.encoder_version,
-            "state_fields": list(STATE_FIELDS),
+            "state_fields": list(fields_for_encoder(self.encoder_version)),
             "actions": list(ACTIONS),
             "alpha": self.alpha,
             "gamma": self.gamma,
@@ -142,15 +145,15 @@ class QLearningAgent:
         payload = json.loads(raw)
         if not isinstance(payload, dict) or payload.get("schema") != MODEL_SCHEMA:
             raise ValueError("Unrecognized Q-Learning model schema")
-        if payload.get("encoder") not in SUPPORTED_ENCODERS or payload.get("state_fields") != list(STATE_FIELDS):
+        if payload.get("encoder") != ENCODER_VERSION or payload.get("state_fields") != list(fields_for_encoder(ENCODER_VERSION)):
             raise ValueError("Incompatible Q-Learning state encoder")
         if payload.get("actions") != list(ACTIONS):
             raise ValueError("Incompatible Q-Learning action order")
         if type(payload.get("updates")) is not int or payload["updates"] < 0:
             raise ValueError("Invalid update count")
         config = payload.get("training_config")
-        if not isinstance(config, dict):
-            raise ValueError("Missing training configuration")
+        if not isinstance(config, dict) or config.get('policy_variant') != 'Q':
+            raise ValueError("Incompatible Q-Learning policy: current Q required")
         agent = cls(alpha=payload["alpha"], gamma=payload["gamma"], seed=payload["seed"],
                     encoder_version=payload["encoder"])
         rows = payload.get("q_table")

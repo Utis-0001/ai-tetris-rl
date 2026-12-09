@@ -12,7 +12,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .env import reward_for_saved_run
+from .env import reward_for_saved_run, REWARD_VERSION
+from .state_encoder import ENCODER_VERSION
+from .dqn_config import DQN_ENCODER
 from .training_lab_core import OUTPUT_ROOT
 from piece_randomizer import version_for_saved_run
 
@@ -47,7 +49,7 @@ def load_parent(run_id: str, variant: str, algorithm: str,
                 model_name: str, *, root: Path = OUTPUT_ROOT) -> ParentModel:
     if type(run_id) is not str or not _RUN.fullmatch(run_id):
         raise ValueError('Invalid parent run identifier')
-    if variant not in (('DQN',) if algorithm == 'dqn' else ('B0', 'B1', 'B2')):
+    if variant not in (('DQN',) if algorithm == 'dqn' else ('Q',)):
         raise ValueError('Parent variant does not match selected algorithm')
     root = Path(root)
     folder = root / run_id
@@ -67,7 +69,9 @@ def load_parent(run_id: str, variant: str, algorithm: str,
             or summary.get('algorithm') != ('deep_q_network' if algorithm == 'dqn'
                                              else 'tabular_q_learning')
             or summary.get('lab_config', {}).get('model_name') != model_name
-            or variant not in summary.get('variants', [])
+            or summary.get('variants') != [variant]
+            or summary.get('encoder') != (DQN_ENCODER if algorithm == 'dqn' else ENCODER_VERSION)
+            or summary.get('runtime', {}).get('reward_version') != REWARD_VERSION
             or manifest.get('schema') != 'ai-tetris-lab-results-v1'):
         raise ValueError('Parent model metadata incompatible with continuation')
     prior = (summary.get('continuation') or {}).get('total_episodes',

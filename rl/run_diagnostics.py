@@ -188,7 +188,8 @@ def run_diagnostics(agent: QLearningAgent, options: TrainingOptions, *,
             while True:
                 known, tied = q_state_probe(agent, obs) if policy == 'q_learning' else (None, None)
                 action = (agent.choose_action(encode_state(obs, version=agent.encoder_version),
-                                              epsilon=0., rng=action_rng)
+                                              epsilon=0., rng=action_rng,
+                                              allowed_actions=env.game.legal_actions())
                           if policy == 'q_learning' else random_policy.choose_action(obs))
                 obs, reward, terminated, truncated, info = env.step(action)
                 tracker.observe(action, reward=reward, info=info, obs_after=obs,

@@ -1,7 +1,7 @@
 """English-only user-interface text (no locale switching)."""
 
 STRINGS = {
-    'project_subtitle': 'AI RESEARCH PROJECT  /  V0.4.0 DEV',
+    'project_subtitle': 'PLAY  /  TRAIN  /  EXPLORE',
     'single_player': 'Single Player',
     'two_players': 'Two Players - Local',
     'leaderboard_button': 'Leaderboard - TOP 10',
@@ -77,7 +77,7 @@ STRINGS = {
     'skip': 'Skip',
     'play_again': 'Play again',
     'lobby': 'Lobby',
-    'footer': 'V0.4.0 DEV  |  Local data only',
+    'footer': 'AI Tetris  |  Local data only',
     'settings_load_error': 'Settings could not load: {error}',
     'leaderboard_unavailable': 'Leaderboard unavailable: {error}',
     'enter_name': 'Enter a name first.',

@@ -21,7 +21,7 @@ MAX_ROWS = 300_000  # Evaluation may have three variants; train is per variant.
 MAX_POINTS = 320
 METRICS = ('total_reward', 'score', 'lines', 'epsilon', 'steps',
            'unique_states', 'q_updates', 'mean_loss')
-VALID_POLICIES = ('B0', 'B1', 'B2', 'DQN')
+VALID_POLICIES = ('Q', 'DQN')
 
 
 def _inside_run(folder: Path, root: Path) -> Path:
@@ -170,7 +170,7 @@ class QTableReport:
 
 
 def load_qtable(folder: Path, variant: str, *, root: Path = OUTPUT_ROOT) -> QTableReport:
-    if variant not in ('B0', 'B1', 'B2'):
+    if variant != 'Q':
         raise ValueError('DQN has no Q-Table; it uses neural network weights')
     filename = f'model_{variant}.json'
     path = _readable_file(folder, filename, root, 32 * 1024 * 1024)
@@ -195,10 +195,10 @@ def export_qtable_csv(folder: Path, variant: str, *, destination: Path,
     # Random, run-scoped file name rather than user-supplied display text.
     filename = f'{Path(folder).name}_{variant}_qtable_{uuid.uuid4().hex[:8]}.csv'
     target = destination / filename
-    from .state_encoder import STATE_FIELDS
+    from .state_encoder import fields_for_encoder
     with target.open('x', encoding='utf-8', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow([*STATE_FIELDS, *(f'q_{action}' for action in ACTIONS), 'best_actions'])
+        writer.writerow([*fields_for_encoder(report.encoder), *(f'q_{action}' for action in ACTIONS), 'best_actions'])
         for state, values in report.rows:
             highest = max(values)
             best = ','.join(action for action, value in zip(ACTIONS, values)

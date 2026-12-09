@@ -18,9 +18,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .training_lab_core import LabSettings, OUTPUT_ROOT, LAB_EVENT_PREFIX
-from .run_policy_ablation import (train_variant, evaluate_variant,
+from .q_training import (train_variant, evaluate_variant,
                                   MODEL_CONFIG_KEY, EPISODE_FIELDS, ACTION_FIELDS,
-                                  STAGE4B_VERSION)
+                                  Q_TRAINING_VERSION)
 from .run_q_learning import TRAIN_FIELDS
 from .state_encoder import ENCODER_VERSION
 from .lab_artifacts import publish_run
@@ -80,11 +80,12 @@ def _save_artifacts(settings: LabSettings, run_id: str,
     runtime = training_provenance(algorithm='q_learning', encoder=encoder)
     if parent is not None:
         from dataclasses import asdict as _asdict
-        from .env import REWARD_VERSION, LEGACY_REWARD_VERSION, RewardConfig
-        runtime['reward_version'] = (parent.summary.get('runtime') or {}).get('reward_version', LEGACY_REWARD_VERSION)
+        from .env import REWARD_VERSION
+        runtime['reward_version'] = REWARD_VERSION
+        runtime['reward_new_holes_column'] = 'R1 combined bounded placement adjustment'
         runtime['reward_config'] = _asdict(parent.reward)
         runtime['piece_randomizer'] = parent.piece_randomizer
-    summary = dict(experiment=STAGE4B_VERSION, interface='in_game_training_lab_v1',
+    summary = dict(experiment=Q_TRAINING_VERSION, interface='in_game_training_lab_v1',
                    algorithm='tabular_q_learning', encoder=encoder,
                    mode='continue' if parent else 'train', variants=list(variants),
                    training_config=asdict(options), lab_config=asdict(settings),
@@ -120,7 +121,7 @@ def run(settings: LabSettings, run_id: str) -> Path:
         return run_dqn(settings, run_id, root=OUTPUT_ROOT, emit=emit,
                        frame_stream_class=FrameStream, parent=parent)
     options = settings.training_options()
-    variants = ('B0', 'B1', 'B2') if settings.policy == 'ALL' else (settings.policy,)
+    variants = ('Q',)
     viewer = FrameStream(settings.speed, frame_dt=options.frame_dt) if settings.visualize else None
     agents, rows, train_results, eval_rows, action_rows, results = {}, {}, {}, [], [], {}
     total = settings.episodes * len(variants)
