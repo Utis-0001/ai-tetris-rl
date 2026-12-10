@@ -227,7 +227,7 @@ class TrainingAnalyticsViews:
                    f"Rotation={readable['rotation']}  Hold={readable['hold']}" + (f"  Xoff={readable['x_offset']} Valley={readable['valley']} {readable['lock_phase']}" if 'valley' in readable else ''),
                    97, 375, small=True)
         self._text(f"Holes={readable['holes']}  Total height={readable['height']}  "
-                   f"Max={readable['maximum']}  Bump={readable['bumpiness']}",
+                   f"Max={readable['maximum']}  Bump={readable['bumpiness']}  Cycle={readable['cycle_risk']}",
                    97, 397, small=True, color=MUTED)
         # A single Q-table has eight actions. Show three at a time, like the
         # supplied reference image, rather than shrinking eight columns.

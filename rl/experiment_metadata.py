@@ -18,11 +18,11 @@ def _installed_version(package: str) -> str | None:
         return None
 
 
-def training_provenance(*, algorithm: str, encoder: str) -> dict:
+def training_provenance(*, algorithm: str, encoder: str, gamma: float = 0.95) -> dict:
     """Record what was used, without requiring Git or exposing machine paths."""
     result = {
         'schema': EXPERIMENT_SCHEMA,
-        'project_version': 'v0.4.0-stage5.7',
+        'project_version': 'v0.4.0-stage5.9.2',
         'algorithm': algorithm,
         'encoder': encoder,
         'python_version': platform.python_version(),
@@ -32,7 +32,10 @@ def training_provenance(*, algorithm: str, encoder: str) -> dict:
         'piece_randomizer': DEFAULT_RANDOMIZER,
         'reward_version': REWARD_VERSION,
         'reward_config': asdict(RewardConfig()),
-        'reward_new_holes_column': 'R1 combined bounded placement adjustment; legacy field name',
+        'reward_gamma': gamma,
+        'reward_shaping_formula': 'gamma * potential_after - potential_before; terminal=0',
+        'reward_efficiency_formula': 'cycle_penalty * recent_pose_revisit + idle_penalty * noop_without_progress',
+        'cycle_history_poses': 5,
         'environment_tick_seconds': 0.1,
     }
     return result

@@ -51,8 +51,14 @@ class EpisodeTracker:
     step_component: float = 0.0
     invalid_component: float = 0.0
     line_component: float = 0.0
-    lock_component: float = 0.0
-    holes_component: float = 0.0
+    shaping_component: float = 0.0
+    efficiency_component: float = 0.0
+    discounted_efficiency: float = 0.0
+    cycle_revisits: int = 0
+    idle_no_progress_steps: int = 0
+    discounted_reward: float = 0.0
+    discounted_task_reward: float = 0.0
+    discounted_shaping: float = 0.0
     terminal_component: float = 0.0
     lines_cleared: int = 0
     clear_events: int = 0
@@ -94,15 +100,22 @@ class EpisodeTracker:
         new_holes = info.get('new_holes', 0)
         if type(new_holes) is not int or new_holes < 0:
             raise ValueError('Invalid newly created holes count')
-        base, adjustment = self.rewards.placement_components(info['pieces_locked'], info.get('hole_delta',new_holes), info.get('max_height_delta',0), info.get('bumpiness_delta',0))
-        self.lock_component += base
-        self.holes_component += adjustment # R1 combined quality adjustment; legacy CSV name
+        shaping = info['reward_shaping']
+        self.shaping_component += shaping
+        discount = info['reward_gamma'] ** (self.steps - 1)
+        self.discounted_reward += discount * reward
+        self.discounted_task_reward += discount * (reward - shaping)
+        self.discounted_shaping += discount * shaping
+        efficiency = info['reward_efficiency']
+        self.efficiency_component += efficiency
+        self.discounted_efficiency += discount * efficiency
+        self.cycle_revisits += info['cycle_revisit']
+        self.idle_no_progress_steps += info['idle_no_progress']
         if terminated:
             self.terminal_component += self.rewards.game_over_penalty
         self.total_reward += reward
         reconstructed = (self.step_component + self.invalid_component +
-                         self.line_component + self.lock_component +
-                         self.holes_component + self.terminal_component)
+                         self.line_component + self.shaping_component + self.terminal_component + self.efficiency_component)
         if not math.isclose(self.total_reward, reconstructed, abs_tol=1e-7, rel_tol=1e-10):
             raise AssertionError('Reward changed or breakdown no longer matches environment')
         holes, height = obs_after['holes'], obs_after['aggregate_height']
@@ -132,8 +145,14 @@ class EpisodeTracker:
             'reward_step': round(self.step_component, 6),
             'reward_invalid': round(self.invalid_component, 6),
             'reward_lines': round(self.line_component, 6),
-            'reward_lock': round(self.lock_component, 6),
-            'reward_new_holes': round(self.holes_component, 6),
+            'reward_shaping': round(self.shaping_component, 6),
+            'reward_efficiency': round(self.efficiency_component, 6),
+            'discounted_efficiency': round(self.discounted_efficiency, 6),
+            'cycle_revisits': self.cycle_revisits,
+            'idle_no_progress_steps': self.idle_no_progress_steps,
+            'discounted_reward': round(self.discounted_reward, 6),
+            'discounted_task_reward': round(self.discounted_task_reward, 6),
+            'discounted_shaping': round(self.discounted_shaping, 6),
             'reward_terminal': round(self.terminal_component, 6),
             'invalid_actions': sum(self.invalid_counts.values()),
             'invalid_rate': round(sum(self.invalid_counts.values()) / self.steps, 6),

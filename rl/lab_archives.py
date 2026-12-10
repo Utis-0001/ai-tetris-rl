@@ -17,19 +17,23 @@ from datetime import datetime
 from pathlib import Path
 
 from .q_learning import MAX_MODEL_BYTES, QLearningAgent
+from .limits import MAX_ARCHIVE_BYTES, MAX_TOTAL_UNPACKED, MAX_TRAIN_CSV_BYTES, MIB
 from .state_encoder import ENCODER_VERSION
 from .training_lab_core import OUTPUT_ROOT, ROOT, validate_model_name
 
 EXPORT_ROOT = ROOT / 'training_exports'
 IMPORT_INBOX = ROOT / 'training_imports'
-MAX_ARCHIVE_BYTES = 40 * 1024 * 1024
-MAX_TOTAL_UNPACKED = 80 * 1024 * 1024
 MAX_ARCHIVE_FILES = 16
-MAX_CSV_BYTES = 16 * 1024 * 1024
+MAX_CSV_BYTES = MAX_TRAIN_CSV_BYTES
 SMALL_BYTES = 256 * 1024
 KNOWN_POLICIES = ('Q',)
 _ALLOWED_NAME = re.compile(r'(?:model_Q\.json|model_DQN\.pt|train_episodes_(?:Q|DQN)\.csv|evaluation_episodes\.csv|action_counts\.csv|summary\.json|manifest\.json)\Z')
 _SHA = re.compile(r'[0-9a-f]{64}\Z')
+
+
+def _file_digest(path: Path) -> str:
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def _unique_run_id() -> str:
@@ -47,7 +51,7 @@ def read_verified_archive(source: str | Path) -> tuple[dict[str, bytes], dict]:
     """Read verified original-format ZIP; never write or execute its contents."""
     source = Path(source)
     if source.is_symlink() or not source.is_file() or source.stat().st_size > MAX_ARCHIVE_BYTES:
-        raise ValueError('Select a regular Training Lab ZIP smaller than 40 MiB')
+        raise ValueError(f'Select a regular Training Lab ZIP of at most {MAX_ARCHIVE_BYTES // MIB} MiB')
     try:
         with zipfile.ZipFile(source, 'r') as archive:
             infos = archive.infolist()
@@ -100,7 +104,12 @@ def read_verified_archive(source: str | Path) -> tuple[dict[str, bytes], dict]:
         raise ValueError('Unsupported algorithm or state encoder')
     from .env import REWARD_VERSION
     if summary.get('runtime', {}).get('reward_version') != REWARD_VERSION:
-        raise ValueError('Incompatible reward version: R1 required')
+        raise ValueError('Incompatible reward version: R3 required')
+    training = summary.get('training_config')
+    gamma = summary.get('runtime', {}).get('reward_gamma')
+    if (not isinstance(training, dict) or type(gamma) not in (int,float)
+            or not 0 <= gamma <= 1 or gamma != training.get('gamma')):
+        raise ValueError('Invalid or inconsistent reward gamma metadata')
     config = summary.get('lab_config')
     if not isinstance(config, dict) or config.get('algorithm') != ('dqn' if is_dqn else 'q_learning'):
         raise ValueError('Invalid lab configuration')
@@ -138,17 +147,20 @@ def _verify_models(folder: Path, summary: dict) -> None:
         from .dqn import DQNAgent
         from .dqn_config import dqn_options_from_saved
         options = dqn_options_from_saved(summary['training_config'])
-        if (summary.get('model_format') != 'torch_state_dict_weights_only'
+        if (summary.get('model_format') != 'torch_versioned_state_dict_weights_only'
                 or summary.get('neural_network', {}).get('hidden_size') != options.dqn_hidden_size):
             raise ValueError('Invalid DQN model metadata')
-        DQNAgent.load(folder / 'model_DQN.pt', hidden_size=options.dqn_hidden_size,device='cpu',encoder=summary['encoder'])
+        agent = DQNAgent.load(folder / 'model_DQN.pt', hidden_size=options.dqn_hidden_size,device='cpu',encoder=summary['encoder'])
+        if agent.gamma != options.gamma:
+            raise ValueError('DQN gamma does not match summary')
         return
     for variant in summary['variants']:
         try:
             agent, config = QLearningAgent.load(folder / f'model_{variant}.json')
         except (OSError, ValueError, TypeError, KeyError, UnicodeError) as exc:
             raise ValueError(f'Incompatible Q-Learning model {variant}: {exc}') from exc
-        if (agent.encoder_version != summary['encoder']
+        if (agent.gamma != summary['training_config']['gamma']
+                or agent.encoder_version != summary['encoder']
                 or config.get('policy_variant') != variant
                 or config.get('algorithm') != 'q_learning'
                 or config.get('model_name') != summary['lab_config']['model_name']):
@@ -180,7 +192,7 @@ def import_lab_zip(source: str | Path, *, root: Path = OUTPUT_ROOT) -> Path:
         (stage / 'import_receipt.json').write_text(
             json.dumps({'imported_at': datetime.now().isoformat(timespec='seconds'),
                         'source_filename': source.name,
-                        'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest()},
+                        'source_sha256': _file_digest(source)},
                        ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         stage.rename(final)
         return final

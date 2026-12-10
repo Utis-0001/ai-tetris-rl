@@ -2,8 +2,9 @@
 from __future__ import annotations
 import math
 from dataclasses import dataclass
+from .limits import MAX_TRAIN_EPISODES
 
-DQN_ENCODER = 'tetris-dqn-board-v2'
+DQN_ENCODER = 'tetris-dqn-board-v3'
 SUPPORTED_DQN_ENCODERS = (DQN_ENCODER,)
 
 @dataclass(frozen=True)
@@ -29,7 +30,7 @@ class DQNOptions:
 
     def __post_init__(self):
         for k, lo, hi in (
-            ('episodes',1,100000), ('eval_episodes',1,1000),
+            ('episodes',1,MAX_TRAIN_EPISODES), ('eval_episodes',1,1000),
             ('epsilon_decay_episodes',1,1000000), ('dqn_batch_size',4,512),
             ('dqn_buffer_size',128,100000), ('dqn_warmup',4,100000),
             ('dqn_target_update',1,100000), ('dqn_train_frequency',1,1000),

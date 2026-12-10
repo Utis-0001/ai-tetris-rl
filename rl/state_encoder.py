@@ -1,20 +1,21 @@
-"""Current 12-field discrete state encoder for tabular Q-Learning."""
+"""Current 13-field discrete state encoder for tabular Q-Learning."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
 from pieces import SHAPES
+from game import CYCLE_ACTIONS
 
-ENCODER_VERSION = "tetris-tabular-v3"
+ENCODER_VERSION = "tetris-tabular-v4"
 SUPPORTED_ENCODERS = (ENCODER_VERSION,)
 PIECES = tuple(SHAPES)
 BASE_STATE_FIELDS = (
     "piece", "x_band", "y_band", "rotation", "holes_band",
     "aggregate_height_band", "max_height_band", "bumpiness_band", "hold_used",
 )
-STATE_FIELDS = BASE_STATE_FIELDS + ("x_offset", "valley_band", "lock_phase")
-STATE_LIMITS = (len(PIECES), 5, 5, 4, 3, 4, 3, 3, 2, 2, 5, 3)
+STATE_FIELDS = BASE_STATE_FIELDS + ("x_offset", "valley_band", "lock_phase", "cycle_risk_bits")
+STATE_LIMITS = (len(PIECES), 5, 5, 4, 3, 4, 3, 3, 2, 2, 5, 3, 16)
 
 
 def fields_for_encoder(version):
@@ -65,6 +66,7 @@ def encode_state(observation: Mapping, *, version: str = ENCODER_VERSION) -> tup
     valley = min(range(5), key=lambda k:(heights[2*k]+heights[2*k+1],abs(k-2),k))
     phase = 0 if not observation['grounded'] else (2 if observation['lock_elapsed'] >= .3 or observation['lock_resets'] >= 15 else 1)
     state += (max(0,min(9,x))%2,valley,phase)
+    state += (sum(1 << i for i, a in enumerate(CYCLE_ACTIONS) if a in observation['cycle_risk']),)
     if not valid_state(state, version=version):
         raise AssertionError("Encoder returned an invalid discrete state")
     return state

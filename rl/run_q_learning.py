@@ -23,18 +23,19 @@ from pathlib import Path
 from typing import Any
 
 from .env import RewardConfig, TetrisEnv
+from .limits import MAX_TRAIN_EPISODES
 from .q_learning import QLearningAgent
 from .random_agent import RandomAgent
 from .state_encoder import ENCODER_VERSION, encode_state
 
-EXPERIMENT_VERSION = "tetris-stage58-q-learning-v1"
+EXPERIMENT_VERSION = "tetris-stage592-q-learning-v2"
 TRAIN_FIELDS = (
     "episode", "environment_seed", "epsilon", "score", "lines", "pieces",
-    "steps", "total_reward", "terminated", "truncated", "unique_states", "q_updates",
+    "steps", "total_reward", "reward_shaping", "reward_efficiency", "discounted_efficiency", "cycle_revisits", "idle_no_progress_steps", "discounted_reward", "discounted_task_reward", "terminated", "truncated", "unique_states", "q_updates",
 )
 EVAL_FIELDS = (
     "episode", "environment_seed", "score", "lines", "pieces", "steps",
-    "total_reward", "terminated", "truncated",
+    "total_reward", "reward_shaping", "reward_efficiency", "discounted_efficiency", "cycle_revisits", "idle_no_progress_steps", "discounted_reward", "discounted_task_reward", "terminated", "truncated",
 )
 
 
@@ -59,8 +60,9 @@ class TrainingOptions:
     def __post_init__(self) -> None:
         for key in ("episodes", "eval_episodes", "epsilon_decay_episodes", "max_steps"):
             value = getattr(self, key)
-            if type(value) is not int or not 1 <= value <= 1_000_000:
-                raise ValueError(f"{key} must be an integer from 1 to 1,000,000")
+            limit = MAX_TRAIN_EPISODES if key == "episodes" else 1_000_000
+            if type(value) is not int or not 1 <= value <= limit:
+                raise ValueError(f"{key} must be an integer from 1 to {limit:,}")
         for key in ("seed", "eval_seed"):
             if type(getattr(self, key)) is not int:
                 raise ValueError(f"{key} must be an integer")
@@ -93,6 +95,13 @@ def _episode_summary(*, episode: int, seed: int, env: TetrisEnv,
         "episode": episode, "environment_seed": seed,
         "score": env.game.score, "lines": env.game.lines, "pieces": env.game.pieces,
         "steps": env.steps, "total_reward": round(reward, 6),
+        "reward_shaping": round(env.shaping_total, 6),
+        "reward_efficiency": round(env.efficiency_total, 6),
+        "discounted_efficiency": round(env.discounted_efficiency, 6),
+        "cycle_revisits": env.cycle_count,
+        "idle_no_progress_steps": env.idle_count,
+        "discounted_reward": round(env.discounted_reward, 6),
+        "discounted_task_reward": round(env.discounted_task_reward, 6),
         "terminated": terminated, "truncated": truncated,
     }
 
@@ -115,7 +124,7 @@ def train_q_learning(options: TrainingOptions, *, report_every: int = 0) -> tupl
     """Train without output files; return trained agent and per-episode data."""
     if type(report_every) is not int or report_every < 0:
         raise ValueError("report_every must be a non-negative integer")
-    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt)
+    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt, gamma=options.gamma)
     agent = QLearningAgent(alpha=options.alpha, gamma=options.gamma, seed=options.seed + 10_000_000)
     rows: list[dict[str, Any]] = []
     for index in range(options.episodes):
@@ -158,7 +167,7 @@ def evaluate_policy(agent: QLearningAgent, *, episodes: int, seed: int,
         raise ValueError("episodes must be positive integer")
     if type(seed) is not int:
         raise ValueError("seed must be integer")
-    env = TetrisEnv(max_steps=max_steps, frame_dt=frame_dt)
+    env = TetrisEnv(max_steps=max_steps, frame_dt=frame_dt, gamma=agent.gamma)
     rows = []
     original_states, original_updates = len(agent.q_table), agent.updates
     for index in range(episodes):

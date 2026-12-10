@@ -13,11 +13,12 @@ from pathlib import Path
 
 from .env import ACTIONS
 from .q_learning import QLearningAgent
+from .limits import MAX_TRAIN_EPISODES, MAX_TRAIN_CSV_BYTES, MAX_Q_MODEL_BYTES
 from .diagnostics import q_value_statistics
 from .training_lab_core import OUTPUT_ROOT
 
-MAX_CSV_BYTES = 16 * 1024 * 1024
-MAX_ROWS = 300_000  # Evaluation may have three variants; train is per variant.
+MAX_CSV_BYTES = MAX_TRAIN_CSV_BYTES
+MAX_ROWS = MAX_TRAIN_EPISODES
 MAX_POINTS = 320
 METRICS = ('total_reward', 'score', 'lines', 'epsilon', 'steps',
            'unique_states', 'q_updates', 'mean_loss')
@@ -79,10 +80,10 @@ class Curve:
 
 def load_curve(folder: Path, variant: str, *, phase: str, metric: str,
                expected_episodes: int, root: Path = OUTPUT_ROOT) -> Curve:
-    """Stream up to 300k CSV rows; reduce to <=320 mean points for the GUI."""
+    """Stream up to the configured episode cap in CSV rows; reduce to <=320 mean points for the GUI."""
     if variant not in VALID_POLICIES or phase not in ('train', 'eval') or metric not in METRICS:
         raise ValueError('Unsupported analytics selection')
-    if type(expected_episodes) is not int or not 1 <= expected_episodes <= 300_000:
+    if type(expected_episodes) is not int or not 1 <= expected_episodes <= MAX_ROWS:
         raise ValueError('Invalid recorded episode count')
     filename = f'train_episodes_{variant}.csv' if phase == 'train' else 'evaluation_episodes.csv'
     path = _readable_file(folder, filename, root, MAX_CSV_BYTES)
@@ -173,7 +174,7 @@ def load_qtable(folder: Path, variant: str, *, root: Path = OUTPUT_ROOT) -> QTab
     if variant != 'Q':
         raise ValueError('DQN has no Q-Table; it uses neural network weights')
     filename = f'model_{variant}.json'
-    path = _readable_file(folder, filename, root, 32 * 1024 * 1024)
+    path = _readable_file(folder, filename, root, MAX_Q_MODEL_BYTES)
     agent, config = QLearningAgent.load(path)
     # Preserve the file's original state order; never mutate the trained model.
     rows = [(state, tuple(values)) for state, values in sorted(agent.q_table.items())]

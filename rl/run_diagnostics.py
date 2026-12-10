@@ -21,6 +21,7 @@ from typing import Any
 from .diagnostics import (DIAGNOSTIC_VERSION, EpisodeTracker,
                           diagnostic_metrics, q_state_probe, q_value_statistics)
 from .env import ACTIONS, TetrisEnv
+from .limits import MAX_TRAIN_CSV_BYTES, MAX_TRAIN_EPISODES
 from .q_learning import QLearningAgent
 from .random_agent import RandomAgent
 from .run_q_learning import TrainingOptions, _disjoint_seed_ranges, _output_directory
@@ -29,7 +30,7 @@ from .state_encoder import ENCODER_VERSION, encode_state
 DIAG_FIELDS = (
     'policy', 'episode', 'environment_seed', 'score', 'lines', 'pieces',
     'steps', 'steps_per_piece', 'total_reward', 'reward_step', 'reward_invalid',
-    'reward_lines', 'reward_lock', 'reward_new_holes', 'reward_terminal',
+    'reward_lines', 'reward_shaping', 'reward_efficiency', 'discounted_efficiency', 'cycle_revisits', 'idle_no_progress_steps', 'discounted_reward', 'discounted_task_reward', 'discounted_shaping', 'reward_terminal',
     'invalid_actions', 'invalid_rate',
     'line_clear_events', 'line_clear_total', 'mean_holes', 'max_holes', 'final_holes',
     'mean_aggregate_height', 'max_aggregate_height', 'final_aggregate_height',
@@ -39,8 +40,8 @@ DIAG_FIELDS = (
 CURVE_FIELDS = ('episode_start', 'episode_end', 'episodes', 'mean_score',
                 'mean_lines', 'mean_reward', 'mean_steps', 'episodes_with_lines')
 ACTION_FIELDS = ('policy', 'action', 'count', 'percentage', 'invalid_count')
-MAX_CSV_BYTES = 64 * 1024 * 1024
-MAX_CSV_ROWS = 1_000_000
+MAX_CSV_BYTES = MAX_TRAIN_CSV_BYTES
+MAX_CSV_ROWS = MAX_TRAIN_EPISODES
 MAX_CURVE_BINS = 2_000
 
 
@@ -170,7 +171,7 @@ def run_diagnostics(agent: QLearningAgent, options: TrainingOptions, *,
     if not _disjoint_seed_ranges(options.eval_seed, options.eval_episodes, seed, episodes):
         raise ValueError('Diagnostic seeds overlap the Stage 3 evaluation seeds')
 
-    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt)
+    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt, gamma=agent.gamma)
     rows: list[dict[str, Any]] = []
     counts: dict[str, Counter] = {'q_learning': Counter(), 'random_weighted': Counter()}
     invalid_counts: dict[str, Counter] = {'q_learning': Counter(), 'random_weighted': Counter()}

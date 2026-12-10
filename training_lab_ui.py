@@ -603,7 +603,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
             from piece_randomizer import DEFAULT_RANDOMIZER
             version = DEFAULT_RANDOMIZER
             env = TetrisEnv(frame_dt=float(config['frame_dt']),
-                            max_steps=int(config['max_steps']),
+                            max_steps=int(config['max_steps']), gamma=float(config['gamma']),
                             piece_randomizer=version,
                             rewards=reward_for_saved_run(self.summary))
             env.reset(seed=seed)

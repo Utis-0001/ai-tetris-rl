@@ -45,7 +45,7 @@ class SingleAI:
         expected = DQN_ENCODER if self.variant == 'DQN' else ENCODER_VERSION
         if (summary.get('encoder') != expected or summary.get('variants') != [self.variant] or
                 summary.get('runtime', {}).get('reward_version') != REWARD_VERSION):
-            raise ValueError('Incompatible model: current encoder and R1 reward required')
+            raise ValueError('Incompatible model: current encoder and R3 reward required')
         if self.variant == 'DQN':
             from rl.dqn import DQNAgent
             options = dqn_options_from_saved(summary['training_config'])
@@ -55,6 +55,8 @@ class SingleAI:
             self.agent, config = QLearningAgent.load(model)
             if self.agent.encoder_version != ENCODER_VERSION or config.get('policy_variant') != 'Q':
                 raise ValueError('Incompatible Q-Learning model')
+        if self.agent.gamma != summary['training_config']['gamma'] or self.agent.gamma != summary['runtime'].get('reward_gamma'):
+            raise ValueError('Model reward gamma does not match summary')
         self.rng = random.Random()
 
     def action(self, game):

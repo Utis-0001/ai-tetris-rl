@@ -15,7 +15,7 @@ from rl.lab_archives import IMPORT_INBOX
 ACCENT = (96, 165, 250)
 GOLD = (245, 204, 68)
 FIELDS = (
-    (('episodes', 'Training episodes (max 100000)'), ('eval_episodes', 'Test episodes')),
+    (('episodes', 'Training episodes (max 1M)'), ('eval_episodes', 'Test episodes')),
     (('alpha', 'Alpha (learning rate)'), ('gamma', 'Gamma (discount)')),
     (('epsilon_start', 'Epsilon start'), ('epsilon_end', 'Epsilon end')),
     (('epsilon_decay_episodes', 'Epsilon decay episodes'), ('seed', 'Training seed')),
@@ -25,7 +25,7 @@ FIELDS = (
 
 
 DQN_FIELDS = (
-    (('episodes','Training episodes (max 100000)'),('eval_episodes','Test episodes')),
+    (('episodes','Training episodes (max 1M)'),('eval_episodes','Test episodes')),
     (('dqn_lr','Network learning rate'),('gamma','Discount factor')),
     (('epsilon_start','Epsilon start'),('epsilon_end','Epsilon end')),
     (('epsilon_decay_episodes','Epsilon decay episodes'),('seed','Training seed')),

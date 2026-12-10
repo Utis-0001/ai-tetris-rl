@@ -25,9 +25,9 @@ class Stage58Tests(unittest.TestCase):
     def test_current_encoders_and_masks(self):
         game = Game(seed=12)
         obs = game.observation()
-        self.assertEqual(len(encode_state(obs)), 12)
+        self.assertEqual(len(encode_state(obs)), 13)
         self.assertEqual(len(vectorize(obs)), OBS_SIZE)
-        self.assertEqual(OBS_SIZE, 449)
+        self.assertEqual(OBS_SIZE, 453)
         agent = QLearningAgent()
         state = encode_state(obs)
         before = len(agent.q_table)
@@ -86,6 +86,7 @@ class Stage58Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 SingleAI(folder, bad, folder / 'model_Q.json')
 
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "pygame unavailable")
     def test_single_player_screen_and_ai_score(self):
         import pygame
         from main import App
@@ -123,6 +124,7 @@ class Stage58Tests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('numpy'),
                          'DQN dependencies unavailable')
+    @unittest.skipUnless(importlib.util.find_spec("pygame"), "pygame unavailable")
     def test_dqn_short_train_load_and_play(self):
         import pygame
         from main import App

@@ -40,7 +40,7 @@ class DQNConfigTests(unittest.TestCase):
         original=list(map(list,obs['board']))
         x=vectorize(obs)
         self.assertEqual(len(x),OBS_SIZE)
-        self.assertEqual(OBS_SIZE,449)
+        self.assertEqual(OBS_SIZE,453)
         self.assertTrue(all(isinstance(v,float) for v in x))
         self.assertEqual(obs['board'],original)
         self.assertEqual(x,vectorize(obs))
@@ -88,14 +88,16 @@ class DQNTrainingTests(unittest.TestCase):
             values = {name: value.clone() for name, value in original.items()}
             values[target_name].flatten()[0] = float('nan')
             bad_nan = root / 'bad_nan.pt'
-            torch.save(values, bad_nan)
+            from rl.env import REWARD_VERSION
+            torch.save({'reward_version': REWARD_VERSION, 'gamma': agent.gamma, 'weights': values}, bad_nan)
             with self.assertRaisesRegex(ValueError, 'non-finite'):
                 DQNAgent.load(bad_nan, hidden_size=64, device='cpu')
 
             values = {name: value.clone() for name, value in original.items()}
             values[target_name] = values[target_name].to(torch.float64)
             bad_type = root / 'bad_type.pt'
-            torch.save(values, bad_type)
+            from rl.env import REWARD_VERSION
+            torch.save({'reward_version': REWARD_VERSION, 'gamma': agent.gamma, 'weights': values}, bad_type)
             with self.assertRaisesRegex(ValueError, 'dtype'):
                 DQNAgent.load(bad_type, hidden_size=64, device='cpu')
 

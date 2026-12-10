@@ -23,7 +23,7 @@ from .q_training import ACTION_FIELDS, EPISODE_FIELDS
 from .run_q_learning import _episode_summary, _metrics
 
 TRAIN_COLUMNS = ('episode','environment_seed','epsilon','score','lines','pieces','steps',
-                 'total_reward','terminated','truncated','gradient_updates',
+                 'total_reward','reward_shaping','reward_efficiency','discounted_efficiency','cycle_revisits','idle_no_progress_steps','discounted_reward','discounted_task_reward','terminated','truncated','gradient_updates',
                  'replay_size','mean_loss')
 
 
@@ -72,7 +72,7 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
          total_train_episodes=opt.episodes,completed=0)
     emit('phase',phase='train',policy='DQN',message=f'Training DQN on {agent.device}')
     viewer=frame_stream_class(settings.speed,frame_dt=opt.frame_dt) if settings.visualize else None
-    env=TetrisEnv(frame_dt=opt.frame_dt,max_steps=opt.max_steps,
+    env=TetrisEnv(frame_dt=opt.frame_dt,max_steps=opt.max_steps,gamma=opt.gamma,
                   **({'rewards':parent.reward} if parent else {}),
                   **({'piece_randomizer':parent.piece_randomizer} if parent else {}))
     for i in range(opt.episodes):
@@ -147,21 +147,20 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
     _csv(stage/'train_episodes_DQN.csv',TRAIN_COLUMNS,train)
     _csv(stage/'evaluation_episodes.csv',EPISODE_FIELDS,eval_rows)
     _csv(stage/'action_counts.csv',ACTION_FIELDS,action_rows)
-    runtime = training_provenance(algorithm='dqn',encoder=encoder)
+    runtime = training_provenance(algorithm='dqn',encoder=encoder,gamma=opt.gamma)
     if parent is not None:
         from .env import REWARD_VERSION
         runtime['reward_version'] = REWARD_VERSION
-        runtime['reward_new_holes_column'] = 'R1 combined bounded placement adjustment'
         runtime['reward_config'] = asdict(parent.reward)
         runtime['piece_randomizer'] = parent.piece_randomizer
-    summary=dict(experiment='tetris-stage5-dqn-v1',
+    summary=dict(experiment='tetris-stage592-dqn-v3',
                  interface='in_game_training_lab_v1',algorithm='deep_q_network',
                  encoder=encoder,mode='continue' if parent else 'train',variants=['DQN'],
                  training_config=asdict(opt),lab_config=asdict(settings),
                  train_results={'DQN':_metrics(train)},results={'DQN':eval_metrics},
                  neural_network=dict(type='mlp',input_features=agent.input_size,
                                      hidden_size=opt.dqn_hidden_size,actions=len(ACTIONS)),
-                 model_format='torch_state_dict_weights_only',
+                 model_format='torch_versioned_state_dict_weights_only',
                  device_used=agent.device,gradient_updates=agent.updates,
                  runtime=runtime,
                  interpretation='independent_dqn_training_same_tetris_reward_and_action_space')

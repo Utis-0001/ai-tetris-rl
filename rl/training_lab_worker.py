@@ -77,12 +77,11 @@ def _save_artifacts(settings: LabSettings, run_id: str,
     options = settings.training_options()
     variants = tuple(agents)
     encoder = next(iter(agents.values())).encoder_version
-    runtime = training_provenance(algorithm='q_learning', encoder=encoder)
+    runtime = training_provenance(algorithm='q_learning', encoder=encoder, gamma=options.gamma)
     if parent is not None:
         from dataclasses import asdict as _asdict
         from .env import REWARD_VERSION
         runtime['reward_version'] = REWARD_VERSION
-        runtime['reward_new_holes_column'] = 'R1 combined bounded placement adjustment'
         runtime['reward_config'] = _asdict(parent.reward)
         runtime['piece_randomizer'] = parent.piece_randomizer
     summary = dict(experiment=Q_TRAINING_VERSION, interface='in_game_training_lab_v1',
