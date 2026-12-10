@@ -9,6 +9,7 @@ import pygame
 from config import COLS, ROWS
 from renderer import BG, PANEL, TEXT, MUTED, GRID
 from rl.training_lab_core import completed_lab_runs
+from rl.limits import default_epsilon_decay_episodes
 from rl.model_archive import archived_models
 from rl.lab_archives import IMPORT_INBOX
 
@@ -18,7 +19,7 @@ FIELDS = (
     (('episodes', 'Training episodes (max 1M)'), ('eval_episodes', 'Test episodes')),
     (('alpha', 'Alpha (learning rate)'), ('gamma', 'Gamma (discount)')),
     (('epsilon_start', 'Epsilon start'), ('epsilon_end', 'Epsilon end')),
-    (('epsilon_decay_episodes', 'Epsilon decay episodes'), ('seed', 'Training seed')),
+    (('epsilon_decay_episodes', 'Epsilon decay (blank = auto 70%)'), ('seed', 'Training seed')),
     (('eval_seed', 'Evaluation seed'), ('watch_every', 'Show every N episodes')),
     (('speed', 'Playback speed (0.5-64x)'),),
 )
@@ -28,7 +29,7 @@ DQN_FIELDS = (
     (('episodes','Training episodes (max 1M)'),('eval_episodes','Test episodes')),
     (('dqn_lr','Network learning rate'),('gamma','Discount factor')),
     (('epsilon_start','Epsilon start'),('epsilon_end','Epsilon end')),
-    (('epsilon_decay_episodes','Epsilon decay episodes'),('seed','Training seed')),
+    (('epsilon_decay_episodes','Epsilon decay (blank = auto 70%)'),('seed','Training seed')),
     (('eval_seed','Evaluation seed'),('dqn_batch_size','Replay batch size')),
     (('watch_every','Show every N episodes'),('speed','Playback speed (0.5-64x)')),
 )
@@ -200,8 +201,13 @@ class TrainingLabViews:
                 pygame.draw.rect(self.app.screen,
                                  ACCENT if self.active_field==name else GRID,
                                  rect,2 if self.active_field==name else 1,border_radius=6)
-                self._text(self.values[name]+('|' if self.active_field==name else ''),
-                           x+12,y+26)
+                value = self.values[name]
+                if name == 'epsilon_decay_episodes' and not value and self.active_field != name:
+                    try:
+                        value = f"Auto: {default_epsilon_decay_episodes(int(self.values['episodes'])):,}"
+                    except ValueError:
+                        value = 'Auto: enter valid episodes'
+                self._text(value+('|' if self.active_field==name else ''), x+12,y+26)
         if dqn and self.advanced:
             order=('auto','cpu','cuda')
             current=self.values.get('dqn_device','auto')

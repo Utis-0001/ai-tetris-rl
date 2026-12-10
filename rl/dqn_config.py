@@ -2,7 +2,7 @@
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from .limits import MAX_TRAIN_EPISODES
+from .limits import MAX_TRAIN_EPISODES, default_epsilon_decay_episodes
 
 DQN_ENCODER = 'tetris-dqn-board-v3'
 SUPPORTED_DQN_ENCODERS = (DQN_ENCODER,)
@@ -16,7 +16,7 @@ class DQNOptions:
     gamma: float = 0.95
     epsilon_start: float = 1.0
     epsilon_end: float = 0.05
-    epsilon_decay_episodes: int = 150
+    epsilon_decay_episodes: int | None = None
     dqn_lr: float = 0.001
     dqn_batch_size: int = 64
     dqn_buffer_size: int = 10_000
@@ -29,6 +29,8 @@ class DQNOptions:
     frame_dt: float = 0.1
 
     def __post_init__(self):
+        if self.epsilon_decay_episodes is None:
+            object.__setattr__(self, 'epsilon_decay_episodes', default_epsilon_decay_episodes(self.episodes))
         for k, lo, hi in (
             ('episodes',1,MAX_TRAIN_EPISODES), ('eval_episodes',1,1000),
             ('epsilon_decay_episodes',1,1000000), ('dqn_batch_size',4,512),

@@ -39,3 +39,7 @@ The task rewards line clears (10/30/50/80), charges -0.002 per step and -0.05 fo
 ## Stage 5.9.1 long-run capacity
 
 Training episodes in the GUI and backend: 1–1,000,000 per Q or DQN run. Q-table: at most 1,000,000 distinct stored states (no silent eviction); Q JSON limit 256 MiB; per-CSV limit 256 MiB; ZIP compressed and aggregate uncompressed limits 600 MiB each. The 1,000 evaluation-episode and 3,000 steps-per-game GUI limits, DQN replay-buffer limit and eight primitive actions are unchanged in Stage 5.9.3. Historical model files remain on disk but are incompatible with the current reward. Do not treat these caps as a performance guarantee: RAM/disk/time are hardware-dependent. For long experiments set a disjoint evaluation seed (e.g. 2,000,000 for training seed 42 and 1,000,000 episodes). Stopped/failed runs are not resumable; no checkpoint mechanism is added.
+
+### Exploration schedule default
+
+For new Q-Learning and DQN runs, leave Epsilon decay blank (displayed as `Auto: N`) to use 70% of the training episodes, rounded up to a whole episode. Enter a positive integer to override it; clearing that field restores automatic mode. Exported settings store the resolved integer, so old runs and explicit decay values remain reproducible. For continuation, the existing equal start/end epsilon is unchanged. The Q-Learning CLI also uses this default unless `--epsilon-decay-episodes` is supplied.

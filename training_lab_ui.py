@@ -44,6 +44,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
         settings = LabSettings()
         self.values = {k: str(v) for k, v in asdict(settings).items()
                        if k not in ('policy', 'visualize', 'algorithm', 'model_name', 'parent_run_id', 'parent_variant')}
+        self.values['epsilon_decay_episodes'] = ''  # Blank means automatic 70%.
         self.policy = settings.policy  # Advanced experiment strategy, not a model type.
         self.advanced = False
         self.setup_page = 'library'  # No model is selected or created at startup.
@@ -179,6 +180,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
         self.advanced = False
         self.values = {k: str(v) for k, v in asdict(LabSettings()).items()
                        if k not in ('policy', 'visualize', 'algorithm', 'model_name', 'parent_run_id', 'parent_variant')}
+        self.values['epsilon_decay_episodes'] = ''
         self.visualize = True
         self.err = ''
         self.info = ''
@@ -270,6 +272,7 @@ class TrainingLabUI(TrainingAnalyticsViews, TrainingLabViews):
                     self.values[key] = str(cfg[key])
             # These are ADDITIONAL episodes, not the cumulative parent count.
             self.values['episodes'] = '200'
+            self.values['epsilon_decay_episodes'] = ''  # New budget; start/end remain equal.
             prior_cfg = parent.summary['training_config']
             self.values['seed'] = str(int(prior_cfg['seed']) + int(prior_cfg['episodes']))
             self.values['eval_seed'] = str(prior_cfg['eval_seed'])
