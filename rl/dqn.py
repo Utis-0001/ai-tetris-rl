@@ -1,7 +1,7 @@
 """Deep Q-Network for the existing 8-action headless Tetris environment.
 
 PyTorch is imported only if DQN is selected. Q-Learning and the game do not
-require torch. Model files store a state_dict (tensors only) and are loaded
+require torch. Model files store a versioned state_dict plus scalar metadata and are loaded
 with weights_only=True. Never load a teammate's arbitrary pickle/checkpoint.
 """
 from __future__ import annotations
@@ -11,14 +11,15 @@ from collections import deque
 from pathlib import Path
 
 from config import COLS, ROWS
+from game import CYCLE_ACTIONS
 from pieces import ROTATIONS, SHAPES
-from .env import ACTIONS
+from .env import ACTIONS, REWARD_VERSION
 from .dqn_config import DQN_ENCODER
 from config import LOCK_DELAY, MAX_LOCK_RESETS
 
 KINDS=tuple(SHAPES)
 NUMERIC=8
-OBS_SIZE=ROWS*COLS*2+len(KINDS)*4+NUMERIC+5+len(ACTIONS)
+OBS_SIZE=ROWS*COLS*2+len(KINDS)*4+NUMERIC+5+len(CYCLE_ACTIONS)+len(ACTIONS)
 
 def obs_size(encoder):
     if encoder != DQN_ENCODER: raise ValueError("Incompatible DQN encoder")
@@ -28,7 +29,7 @@ MAX_DQN_BYTES=8*1024*1024
 
 
 def vectorize(obs:dict, *, encoder=DQN_ENCODER)->list[float]:
-    """Current 449-feature board, timing and legal-action representation."""
+    """Current 453-feature board, timing and legal-action representation."""
     board=obs['board']
     if len(board)!=ROWS or any(len(row)!=COLS for row in board):
         raise ValueError('Unexpected Tetris board shape')
@@ -54,6 +55,7 @@ def vectorize(obs:dict, *, encoder=DQN_ENCODER)->list[float]:
     ]
     result=occupied+active+onehots+extra
     result += [obs['gravity_elapsed']/obs['gravity_interval'],obs['lock_elapsed']/LOCK_DELAY,obs['lock_resets']/MAX_LOCK_RESETS,obs['level']/20.,(obs['lines']%10)/10.]
+    result += [float(a in obs['cycle_risk']) for a in CYCLE_ACTIONS]
     result += [float(a in obs['legal_actions']) for a in ACTIONS]
     if len(result)!=obs_size(encoder):
         raise AssertionError('Feature count mismatch')
@@ -218,7 +220,8 @@ class DQNAgent:
     def save(self,path:Path):
         path=Path(path)
         with path.open('xb') as stream:
-            self.torch.save(self.online.state_dict(),stream)
+            self.torch.save({'reward_version': REWARD_VERSION, 'gamma': self.gamma,
+                             'weights': self.online.state_dict()}, stream)
 
     @classmethod
     def load(cls,path:Path,*,hidden_size:int,device='cpu',encoder=None):
@@ -235,14 +238,20 @@ class DQNAgent:
             if len(entries)>48 or sum(e.file_size for e in entries)>MAX_DQN_BYTES*3:
                 raise ValueError('DQN internal tensor data exceed limits')
         # weights_only protects against arbitrary user-defined pickle classes.
-        weights=torch.load(path,map_location='cpu',weights_only=True)
+        payload=torch.load(path,map_location='cpu',weights_only=True)
+        if not isinstance(payload,dict) or set(payload) != {'reward_version','gamma','weights'} or payload['reward_version'] != REWARD_VERSION:
+            raise ValueError('Incompatible DQN model: R4 required')
+        gamma=payload['gamma']
+        if type(gamma) not in (int,float) or not 0 <= gamma <= 1:
+            raise ValueError('Invalid saved DQN gamma')
+        weights=payload['weights']
         if not isinstance(weights,dict) or not isinstance(weights.get('0.weight'),torch.Tensor) or weights['0.weight'].ndim!=2:
             raise ValueError('Incompatible DQN state_dict')
         if encoder is None:
             encoder=DQN_ENCODER
         if encoder != DQN_ENCODER or weights['0.weight'].shape[1] != OBS_SIZE:
-            raise ValueError('Incompatible DQN encoder: 449 features required')
-        agent=cls(hidden_size=hidden_size,device=device,encoder=encoder)
+            raise ValueError('Incompatible DQN encoder: 453 features required')
+        agent=cls(hidden_size=hidden_size,device=device,encoder=encoder,gamma=gamma)
         if set(weights)!=set(agent.online.state_dict()):
             raise ValueError('Incompatible DQN state_dict')
         expected = agent.online.state_dict()

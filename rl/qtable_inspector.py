@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from .state_encoder import PIECES, ENCODER_VERSION
 from .env import ACTIONS
+from game import CYCLE_ACTIONS
 
 SORT_MODES = ('magnitude', 'best', 'state')
 _SORT_LABELS = {'magnitude': 'Largest |Q|', 'best': 'Highest best Q', 'state': 'State order'}
@@ -36,6 +37,7 @@ def readable_state(state: tuple[int, ...], encoder: str) -> dict[str, str]:
         'hold': 'Used' if hold else 'Ready',
     }
     result.update(x_offset=str(state[9]),valley=xb[state[10]],lock_phase=('Air','Ground','Near lock')[state[11]])
+    result['cycle_risk'] = '/'.join(a for i, a in enumerate(CYCLE_ACTIONS) if state[12] & (1 << i)) or 'None'
     return result
 
 

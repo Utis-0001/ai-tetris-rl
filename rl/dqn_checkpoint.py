@@ -14,7 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 from uuid import uuid4
 
-SCHEMA = 'ai-tetris-dqn-local-checkpoint-v1'
+SCHEMA = 'ai-tetris-dqn-local-checkpoint-v3-r3'
 MAX_STATE_BYTES = 32 * 1024 * 1024
 MAX_REPLAY_BYTES = 256 * 1024 * 1024
 MAX_META_BYTES = 8 * 1024 * 1024

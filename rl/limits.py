@@ -1,0 +1,8 @@
+"""Shared finite limits for long Training Lab runs and their exchange files."""
+MIB = 1024 * 1024
+MAX_TRAIN_EPISODES = 1_000_000
+MAX_Q_STATES = 1_000_000
+MAX_Q_MODEL_BYTES = 256 * MIB
+MAX_TRAIN_CSV_BYTES = 256 * MIB
+MAX_ARCHIVE_BYTES = 600 * MIB
+MAX_TOTAL_UNPACKED = 600 * MIB

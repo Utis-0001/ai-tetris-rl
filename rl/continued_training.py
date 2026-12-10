@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .env import reward_for_saved_run, REWARD_VERSION
+from .limits import MAX_Q_MODEL_BYTES
 from .state_encoder import ENCODER_VERSION
 from .dqn_config import DQN_ENCODER
 from .training_lab_core import OUTPUT_ROOT
@@ -82,13 +83,15 @@ def load_parent(run_id: str, variant: str, algorithm: str,
     model_file = folder / filename
     if (model_file.is_symlink() or not model_file.is_file()
             or model_file.resolve().parent != folder.resolve()
-            or model_file.stat().st_size > (8 if algorithm == 'dqn' else 32)*1024*1024):
+            or model_file.stat().st_size > (8*1024*1024 if algorithm == 'dqn' else MAX_Q_MODEL_BYTES)):
         raise ValueError('Missing or unsafe parent model file')
     with model_file.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     expected = manifest.get('sha256', {}).get(filename)
     if type(expected) is not str or digest != expected:
         raise ValueError('Parent model checksum does not match manifest')
+    if summary['runtime'].get('reward_gamma') != summary['training_config'].get('gamma'):
+        raise ValueError('Parent reward gamma does not match training config')
     reward = reward_for_saved_run(summary)
     randomizer = version_for_saved_run(summary)
     return ParentModel(folder, model_file, summary, variant, prior,

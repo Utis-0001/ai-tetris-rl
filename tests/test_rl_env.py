@@ -53,13 +53,13 @@ class TetrisEnvTests(unittest.TestCase):
             env.game.move(-1)
         _, penalty, _, _, info = env.step("left")
         self.assertFalse(info["valid_action"])
-        self.assertAlmostEqual(penalty, -0.052)
+        self.assertAlmostEqual(penalty, -0.052 + info['reward_shaping'])
         # A hard drop with no cleared lines returns 0, but that is valid.
         env.reset(seed=5)
         _, reward, _, _, info = env.step("drop")
         self.assertTrue(info["valid_action"])
         self.assertEqual(info["pieces_locked"], 1)
-        self.assertAlmostEqual(reward, env.rewards.step_penalty + info['reward_placement'])
+        self.assertAlmostEqual(reward, env.rewards.step_penalty + info['reward_shaping'])
 
     def test_line_clear_reward_and_score_separation(self):
         env = TetrisEnv(seed=2)
@@ -74,7 +74,7 @@ class TetrisEnvTests(unittest.TestCase):
         self.assertEqual(obs["lines"], 1)
         self.assertFalse(terminated)
         self.assertFalse(truncated)
-        self.assertAlmostEqual(reward, 10 + env.rewards.step_penalty + info['reward_placement'])
+        self.assertAlmostEqual(reward, 10 + env.rewards.step_penalty + info['reward_shaping'])
         self.assertGreater(info["score_delta"], 100)
 
     def test_topout_terminates_and_blocks_next_step(self):
@@ -82,10 +82,10 @@ class TetrisEnvTests(unittest.TestCase):
         env.game.board.grid[0] = ["J"] * 10
         env.game.board.grid[1] = ["J"] * 10
         # Force a new spawn via HOLD; top-out is detected by Game._spawn().
-        _, reward, terminated, truncated, _ = env.step("hold")
+        _, reward, terminated, truncated, info = env.step("hold")
         self.assertTrue(terminated)
         self.assertFalse(truncated)
-        self.assertAlmostEqual(reward, -0.002)
+        self.assertAlmostEqual(reward, -6.002 - info['potential_before'])
         with self.assertRaises(RuntimeError):
             env.step("noop")
         env.reset(seed=3)

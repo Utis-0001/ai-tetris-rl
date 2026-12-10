@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .run_q_learning import TrainingOptions, _disjoint_seed_ranges
+from .limits import MAX_TRAIN_EPISODES
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / 'training_outputs'
@@ -69,8 +70,8 @@ class LabSettings:
                 raise ValueError('Invalid continuation model selection')
         if self.policy not in POLICY_OPTIONS:
             raise ValueError('Only the current Q-Learning policy is supported')
-        if type(self.episodes) is not int or not 1 <= self.episodes <= 100_000:
-            raise ValueError('Training episodes must be 1..100000 per policy')
+        if type(self.episodes) is not int or not 1 <= self.episodes <= MAX_TRAIN_EPISODES:
+            raise ValueError(f'Training episodes must be 1..{MAX_TRAIN_EPISODES} per policy')
         if type(self.eval_episodes) is not int or not 1 <= self.eval_episodes <= 1000:
             raise ValueError('Evaluation episodes must be 1..1000 per policy')
         if type(self.watch_every) is not int or not 1 <= self.watch_every <= 10_000:

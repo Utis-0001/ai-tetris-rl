@@ -10,11 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from .env import ACTIONS
+from .limits import MAX_Q_STATES, MAX_Q_MODEL_BYTES
 from .state_encoder import ENCODER_VERSION, SUPPORTED_ENCODERS, fields_for_encoder, valid_state
 
-MODEL_SCHEMA = "ai-tetris-tabular-q-v1"
-MAX_STATES = 100_000  # hard safety cap; avoid uncontrolled Q-Table growth
-MAX_MODEL_BYTES = 32 * 1024 * 1024  # bound untrusted JSON loading
+MODEL_SCHEMA = "ai-tetris-tabular-q-v4-r4"
+MAX_STATES = MAX_Q_STATES  # hard safety cap
+MAX_MODEL_BYTES = MAX_Q_MODEL_BYTES  # bound untrusted JSON loading
 
 
 def _real(value: object) -> bool:
@@ -103,7 +104,7 @@ class QLearningAgent:
         self.updates += 1
         return td_error
 
-    def model_payload(self, *, training_config: Mapping[str, Any]) -> dict[str, Any]:
+    def _model_header(self, *, training_config: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(training_config, Mapping):
             raise TypeError("training_config must be a mapping")
         if training_config.get('policy_variant') != 'Q':
@@ -118,18 +119,41 @@ class QLearningAgent:
             "seed": self.seed,
             "updates": self.updates,
             "training_config": dict(training_config),
-            "q_table": [[list(state), values] for state, values in sorted(self.q_table.items())],
         }
+
+    def model_payload(self, *, training_config: Mapping[str, Any]) -> dict[str, Any]:
+        return {**self._model_header(training_config=training_config),
+                "q_table": [[list(state), values] for state, values in sorted(self.q_table.items())]}
 
     def save(self, path: str | Path, *, training_config: Mapping[str, Any]) -> Path:
         """Create new JSON file; never overwrite an existing model."""
         path = Path(path)
-        payload = self.model_payload(training_config=training_config)
-        serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
-        if len(serialized.encode("utf-8")) > MAX_MODEL_BYTES:
-            raise ValueError("Model JSON exceeds size limit")
-        with path.open("x", encoding="utf-8") as stream:
-            stream.write(serialized)
+        if len(self.q_table) > MAX_STATES:
+            raise ValueError("Q-Table exceeds state limit")
+        encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        header = encoder.encode(self._model_header(training_config=training_config))
+        # Keep the existing schema, but serialize one row at a time.
+        stream = path.open("xb")
+        try:
+            with stream:
+                written = 0
+                def put(text: str) -> None:
+                    nonlocal written
+                    data = text.encode("utf-8")
+                    written += len(data)
+                    if written > MAX_MODEL_BYTES:
+                        raise ValueError("Model JSON exceeds size limit")
+                    stream.write(data)
+                put(header[:-1] + ',"q_table":[')
+                for index, state in enumerate(sorted(self.q_table)):
+                    if index:
+                        put(",")
+                    put(encoder.encode([state, self.q_table[state]]))
+                put("]}\n")
+        except BaseException:
+            # Only this newly created, incomplete file is removed.
+            path.unlink(missing_ok=True)
+            raise
         return path
 
     @classmethod

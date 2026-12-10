@@ -17,7 +17,7 @@ from .run_q_learning import (TrainingOptions, _disjoint_seed_ranges,
                              _episode_summary, _metrics)
 from .state_encoder import encode_state
 
-Q_TRAINING_VERSION = 'tetris-stage58-q-learning-v1'
+Q_TRAINING_VERSION = 'tetris-stage593-q-learning-v3'
 POLICIES = ('Q',)
 def legal_actions(game): return game.legal_actions()
 def choose_policy_action(agent, state, *, policy, epsilon=0.0, rng=None, game=None):
@@ -54,7 +54,7 @@ def evaluate_variant(agent: QLearningAgent, options: TrainingOptions, *,
     before_table = {key: values[:] for key, values in agent.q_table.items()}
     before_updates = agent.updates
     before_rng = agent.rng.getstate()
-    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt,
+    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt, gamma=agent.gamma,
                     **({'rewards': rewards} if rewards is not None else {}),
                     **({'piece_randomizer': piece_randomizer} if piece_randomizer else {}))
     episode_rows: list[dict[str, Any]] = []
@@ -119,7 +119,7 @@ def train_variant(options: TrainingOptions, *, variant: str,
         raise ValueError('Unknown policy variant')
     if type(watch_every) is not int or watch_every < 1:
         raise ValueError('watch_every must be a positive integer')
-    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt,
+    env = TetrisEnv(max_steps=options.max_steps, frame_dt=options.frame_dt, gamma=options.gamma,
                     **({'rewards': rewards} if rewards is not None else {}),
                     **({'piece_randomizer': piece_randomizer} if piece_randomizer else {}))
     agent = initial_agent if initial_agent is not None else QLearningAgent(
@@ -160,6 +160,3 @@ def train_variant(options: TrainingOptions, *, variant: str,
                 break
     result = _metrics(rows)
     return agent, rows, result
-
-
-

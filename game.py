@@ -1,5 +1,9 @@
 """Deterministic game logic; no pygame, no wall-clock calls."""
 import random
+from collections import deque
+
+# Ordered bits in the observation; not an action restriction.
+CYCLE_ACTIONS = ('left', 'right', 'cw', 'ccw')
 from config import COLS, NEXT_COUNT, LOCK_DELAY, MAX_LOCK_RESETS
 from pieces import SHAPES, ROTATIONS
 from board import Board
@@ -41,6 +45,8 @@ class Game:
         self.y = 0
         self.gravity_elapsed = self.lock_elapsed = 0.0
         self.lock_resets = 0
+        self._recent_poses = deque([self._pose()], maxlen=5)
+        self.last_cycle = False
         if not self.board.fits(self.cells()):
             self.game_over = True
 
@@ -49,6 +55,38 @@ class Game:
         y = self.y if y is None else y
         rotation = self.rotation if rotation is None else rotation
         return tuple((x+dx,y+dy) for dx,dy in ROTATIONS[self.kind][rotation])
+
+    def _pose(self, x=None, y=None, rotation=None):
+        return tuple(sorted(self.cells(x, y, rotation)))
+
+    def _rotation_target(self, direction):
+        if self.game_over or self.kind == "O":
+            return None
+        target = (self.rotation + direction) % 4
+        for dx,dy in ((0,0),(-1,0),(1,0),(-2,0),(2,0),(0,-1),(-1,-1),(1,-1),(0,-2)):
+            if self.board.fits(self.cells(self.x+dx,self.y+dy,target)):
+                return self.x+dx,self.y+dy,target
+        return None
+
+    def cycle_risk(self):
+        """Legal actions that revisit a recent geometric pose before gravity.
+
+        History is bounded and reset on spawn or downward progress; this is
+        evidence of a short local loop, not proof the action is useless.
+        """
+        if self.game_over:
+            return ()
+        history = self._recent_poses if self._recent_poses and self._recent_poses[-1] == self._pose() else (self._pose(),)
+        result = []
+        for action, dx in (("left", -1), ("right", 1)):
+            cells = self.cells(x=self.x+dx)
+            if tuple(sorted(cells)) in history and self.board.fits(cells):
+                result.append(action)
+        for action, direction in (("cw", 1), ("ccw", -1)):
+            target = self._rotation_target(direction)
+            if target is not None and target[1] <= self.y and self._pose(*target) in history:
+                result.append(action)
+        return tuple(result)
 
     def grounded(self):
         return not self.board.fits(self.cells(y=self.y+1))
@@ -67,24 +105,20 @@ class Game:
         return True
 
     def rotate(self, direction=1):
-        if self.game_over or self.kind == 'O':
+        target = self._rotation_target(direction)
+        if target is None:
             return False
-        target = (self.rotation+direction)%4
         was = self.grounded()
-        # Simplified wall/floor kicks, not official SRS.
-        for dx,dy in ((0,0),(-1,0),(1,0),(-2,0),(2,0),(0,-1),(-1,-1),(1,-1),(0,-2)):
-            if self.board.fits(self.cells(self.x+dx,self.y+dy,target)):
-                self.x += dx
-                self.y += dy
-                self.rotation = target
-                self._adjust_lock(was)
-                return True
-        return False
+        self.x, self.y, self.rotation = target
+        self._adjust_lock(was)
+        return True
 
     def down(self, manual=False):
         if self.game_over or self.grounded():
             return False
         self.y += 1
+        self._recent_poses.clear()
+        self._recent_poses.append(self._pose())
         if manual:
             self.score += 1
         return True
@@ -132,6 +166,22 @@ class Game:
                    'cw':lambda:self.rotate(1),'ccw':lambda:self.rotate(-1),
                    'down':lambda:self.down(True),'drop':self.hard_drop,'hold':self.hold_piece,
                    'noop':lambda:None}
+        self.last_cycle = False
+        # Only manual horizontal/rotation revisits incur a cost.
+        if action in CYCLE_ACTIONS:
+            old_y = self.y
+            before = self._pose()
+            if not self._recent_poses or self._recent_poses[-1] != before:
+                self._recent_poses.clear()
+                self._recent_poses.append(before)
+            result = actions[action]()
+            if result is not False:
+                pose = self._pose()
+                if self.y > old_y:
+                    self._recent_poses.clear()
+                self.last_cycle = pose in self._recent_poses
+                self._recent_poses.append(pose)
+            return result
         return actions[action]()
 
     def update(self, dt):
@@ -156,11 +206,7 @@ class Game:
             return ()
 
         def rotatable(delta: int) -> bool:
-            if self.kind == 'O':
-                return False
-            target = (self.rotation + delta) % 4
-            return any(self.board.fits(self.cells(self.x + dx, self.y + dy, target))
-                       for dx, dy in ((0,0),(-1,0),(1,0),(-2,0),(2,0),(0,-1),(-1,-1),(1,-1),(0,-2)))
+            return self._rotation_target(delta) is not None
 
         possible = {
             'noop': True,
@@ -184,4 +230,4 @@ class Game:
                 'gravity_elapsed': self.gravity_elapsed, 'lock_elapsed': self.lock_elapsed,
                 'lock_resets': self.lock_resets, 'grounded': self.grounded(),
                 'gravity_interval': max(0.065, 0.75*(0.82**(self.level-1))),
-                'legal_actions': self.legal_actions(), **self.board.features()}
+                'legal_actions': self.legal_actions(), 'cycle_risk': self.cycle_risk(), **self.board.features()}
