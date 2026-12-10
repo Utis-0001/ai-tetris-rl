@@ -13,7 +13,7 @@ from .env import ACTIONS
 from .limits import MAX_Q_STATES, MAX_Q_MODEL_BYTES
 from .state_encoder import ENCODER_VERSION, SUPPORTED_ENCODERS, fields_for_encoder, valid_state
 
-MODEL_SCHEMA = "ai-tetris-tabular-q-v3-r3"
+MODEL_SCHEMA = "ai-tetris-tabular-q-v4-r4"
 MAX_STATES = MAX_Q_STATES  # hard safety cap
 MAX_MODEL_BYTES = MAX_Q_MODEL_BYTES  # bound untrusted JSON loading
 

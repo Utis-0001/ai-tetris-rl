@@ -1,0 +1,3 @@
+# Windows CPU default, validated on Python 3.14.6 with Smart App Control on.
+--index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu

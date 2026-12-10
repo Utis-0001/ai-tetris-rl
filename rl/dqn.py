@@ -240,7 +240,7 @@ class DQNAgent:
         # weights_only protects against arbitrary user-defined pickle classes.
         payload=torch.load(path,map_location='cpu',weights_only=True)
         if not isinstance(payload,dict) or set(payload) != {'reward_version','gamma','weights'} or payload['reward_version'] != REWARD_VERSION:
-            raise ValueError('Incompatible DQN model: R3 required')
+            raise ValueError('Incompatible DQN model: R4 required')
         gamma=payload['gamma']
         if type(gamma) not in (int,float) or not 0 <= gamma <= 1:
             raise ValueError('Invalid saved DQN gamma')

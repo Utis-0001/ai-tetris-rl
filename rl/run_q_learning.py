@@ -28,14 +28,14 @@ from .q_learning import QLearningAgent
 from .random_agent import RandomAgent
 from .state_encoder import ENCODER_VERSION, encode_state
 
-EXPERIMENT_VERSION = "tetris-stage592-q-learning-v2"
+EXPERIMENT_VERSION = "tetris-stage593-q-learning-v3"
 TRAIN_FIELDS = (
     "episode", "environment_seed", "epsilon", "score", "lines", "pieces",
-    "steps", "total_reward", "reward_shaping", "reward_efficiency", "discounted_efficiency", "cycle_revisits", "idle_no_progress_steps", "discounted_reward", "discounted_task_reward", "terminated", "truncated", "unique_states", "q_updates",
+    "steps", "total_reward", "reward_shaping", "reward_terminal", "discounted_terminal", "reward_efficiency", "discounted_efficiency", "cycle_revisits", "idle_no_progress_steps", "discounted_reward", "discounted_task_reward", "terminated", "truncated", "unique_states", "q_updates",
 )
 EVAL_FIELDS = (
     "episode", "environment_seed", "score", "lines", "pieces", "steps",
-    "total_reward", "reward_shaping", "reward_efficiency", "discounted_efficiency", "cycle_revisits", "idle_no_progress_steps", "discounted_reward", "discounted_task_reward", "terminated", "truncated",
+    "total_reward", "reward_shaping", "reward_terminal", "discounted_terminal", "reward_efficiency", "discounted_efficiency", "cycle_revisits", "idle_no_progress_steps", "discounted_reward", "discounted_task_reward", "terminated", "truncated",
 )
 
 
@@ -96,6 +96,8 @@ def _episode_summary(*, episode: int, seed: int, env: TetrisEnv,
         "score": env.game.score, "lines": env.game.lines, "pieces": env.game.pieces,
         "steps": env.steps, "total_reward": round(reward, 6),
         "reward_shaping": round(env.shaping_total, 6),
+        "reward_terminal": round(env.terminal_total, 6),
+        "discounted_terminal": round(env.discounted_terminal, 6),
         "reward_efficiency": round(env.efficiency_total, 6),
         "discounted_efficiency": round(env.discounted_efficiency, 6),
         "cycle_revisits": env.cycle_count,

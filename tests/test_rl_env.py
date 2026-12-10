@@ -85,7 +85,7 @@ class TetrisEnvTests(unittest.TestCase):
         _, reward, terminated, truncated, info = env.step("hold")
         self.assertTrue(terminated)
         self.assertFalse(truncated)
-        self.assertAlmostEqual(reward, -0.002 - info['potential_before'])
+        self.assertAlmostEqual(reward, -6.002 - info['potential_before'])
         with self.assertRaises(RuntimeError):
             env.step("noop")
         env.reset(seed=3)

@@ -23,7 +23,7 @@ from .q_training import ACTION_FIELDS, EPISODE_FIELDS
 from .run_q_learning import _episode_summary, _metrics
 
 TRAIN_COLUMNS = ('episode','environment_seed','epsilon','score','lines','pieces','steps',
-                 'total_reward','reward_shaping','reward_efficiency','discounted_efficiency','cycle_revisits','idle_no_progress_steps','discounted_reward','discounted_task_reward','terminated','truncated','gradient_updates',
+                 'total_reward','reward_shaping','reward_terminal','discounted_terminal','reward_efficiency','discounted_efficiency','cycle_revisits','idle_no_progress_steps','discounted_reward','discounted_task_reward','terminated','truncated','gradient_updates',
                  'replay_size','mean_loss')
 
 
@@ -153,7 +153,7 @@ def run_dqn(settings,run_id: str,*,root:Path,emit,frame_stream_class,parent=None
         runtime['reward_version'] = REWARD_VERSION
         runtime['reward_config'] = asdict(parent.reward)
         runtime['piece_randomizer'] = parent.piece_randomizer
-    summary=dict(experiment='tetris-stage592-dqn-v3',
+    summary=dict(experiment='tetris-stage593-dqn-v4',
                  interface='in_game_training_lab_v1',algorithm='deep_q_network',
                  encoder=encoder,mode='continue' if parent else 'train',variants=['DQN'],
                  training_config=asdict(opt),lab_config=asdict(settings),

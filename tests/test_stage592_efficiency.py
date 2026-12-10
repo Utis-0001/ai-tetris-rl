@@ -86,7 +86,7 @@ class EfficiencyTests(unittest.TestCase):
             self.assertAlmostEqual(e.discounted_reward-e.discounted_task_reward, expected)
 
     def test_r2_rejected_and_bounded_costs(self):
-        with self.assertRaisesRegex(ValueError,'R3 required'):
+        with self.assertRaisesRegex(ValueError,'R4 required'):
             reward_for_saved_run({'runtime': {'reward_version': 'potential-line-clear-v4'}})
         with self.assertRaises(ValueError): RewardConfig(cycle_penalty=.01)
         with self.assertRaises(ValueError): RewardConfig(idle_penalty=-1)

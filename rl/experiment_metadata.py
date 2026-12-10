@@ -22,7 +22,7 @@ def training_provenance(*, algorithm: str, encoder: str, gamma: float = 0.95) ->
     """Record what was used, without requiring Git or exposing machine paths."""
     result = {
         'schema': EXPERIMENT_SCHEMA,
-        'project_version': 'v0.4.0-stage5.9.2',
+        'project_version': 'v0.4.0-stage5.9.3',
         'algorithm': algorithm,
         'encoder': encoder,
         'python_version': platform.python_version(),
@@ -33,6 +33,7 @@ def training_provenance(*, algorithm: str, encoder: str, gamma: float = 0.95) ->
         'reward_version': REWARD_VERSION,
         'reward_config': asdict(RewardConfig()),
         'reward_gamma': gamma,
+        'reward_terminal_rule': 'game_over_penalty on true top-out only; truncation=0',
         'reward_shaping_formula': 'gamma * potential_after - potential_before; terminal=0',
         'reward_efficiency_formula': 'cycle_penalty * recent_pose_revisit + idle_penalty * noop_without_progress',
         'cycle_history_poses': 5,

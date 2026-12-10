@@ -60,6 +60,7 @@ class EpisodeTracker:
     discounted_task_reward: float = 0.0
     discounted_shaping: float = 0.0
     terminal_component: float = 0.0
+    discounted_terminal: float = 0.0
     lines_cleared: int = 0
     clear_events: int = 0
     locked: int = 0
@@ -111,8 +112,11 @@ class EpisodeTracker:
         self.discounted_efficiency += discount * efficiency
         self.cycle_revisits += info['cycle_revisit']
         self.idle_no_progress_steps += info['idle_no_progress']
-        if terminated:
-            self.terminal_component += self.rewards.game_over_penalty
+        terminal = info['reward_terminal']
+        if terminal != (self.rewards.game_over_penalty if terminated else 0.0):
+            raise AssertionError("Terminal reward does not match termination")
+        self.terminal_component += terminal
+        self.discounted_terminal += discount * terminal
         self.total_reward += reward
         reconstructed = (self.step_component + self.invalid_component +
                          self.line_component + self.shaping_component + self.terminal_component + self.efficiency_component)
@@ -154,6 +158,7 @@ class EpisodeTracker:
             'discounted_task_reward': round(self.discounted_task_reward, 6),
             'discounted_shaping': round(self.discounted_shaping, 6),
             'reward_terminal': round(self.terminal_component, 6),
+            'discounted_terminal': round(self.discounted_terminal, 6),
             'invalid_actions': sum(self.invalid_counts.values()),
             'invalid_rate': round(sum(self.invalid_counts.values()) / self.steps, 6),
             'line_clear_events': self.clear_events,

@@ -6,12 +6,12 @@ import math
 import random
 import statistics
 from collections import deque
-from rl.env import TetrisEnv
+from rl.env import TetrisEnv, RewardConfig
 from tools.check_r2_reward import placement_plan
 
 
-def run(policy, seed, cap=500):
-    env = TetrisEnv(seed=seed, max_steps=cap, gamma=.995)
+def run(policy, seed, cap=500, *, include_terminal=False):
+    env = TetrisEnv(seed=seed, max_steps=cap, gamma=.995, rewards=RewardConfig(game_over_penalty=0.))
     rng = random.Random(seed+20_000_000)
     plan = deque(); rows = []
     for _ in range(cap):
@@ -36,6 +36,9 @@ def run(policy, seed, cap=500):
         assert math.isclose(shape,-3.8+gamma**env.steps*i['potential_after'],abs_tol=1e-8)
         if gamma==.995: assert math.isclose(task+shape+eff,env.discounted_reward,abs_tol=1e-8)
         results.append(dict(gamma=gamma, lines=env.game.lines,pieces=env.game.pieces,steps=env.steps,cycle_revisits=env.cycle_count,idle_no_progress=env.idle_count,discounted_r2=task+shape,discounted_r3=task+shape+eff,discounted_efficiency=eff,discounted_base_task=task))
+    if include_terminal:
+        for row in results:
+            row['terminated'] = term
     return results
 
 

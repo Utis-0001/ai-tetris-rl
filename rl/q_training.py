@@ -17,7 +17,7 @@ from .run_q_learning import (TrainingOptions, _disjoint_seed_ranges,
                              _episode_summary, _metrics)
 from .state_encoder import encode_state
 
-Q_TRAINING_VERSION = 'tetris-stage592-q-learning-v2'
+Q_TRAINING_VERSION = 'tetris-stage593-q-learning-v3'
 POLICIES = ('Q',)
 def legal_actions(game): return game.legal_actions()
 def choose_policy_action(agent, state, *, policy, epsilon=0.0, rng=None, game=None):

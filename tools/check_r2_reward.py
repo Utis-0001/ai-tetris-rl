@@ -31,7 +31,7 @@ def placement_plan(game):
 
 
 def run(policy, seed, cap=500):
-    env=TetrisEnv(seed=seed,max_steps=cap,gamma=.95, rewards=RewardConfig(cycle_penalty=0., idle_penalty=0.))
+    env=TetrisEnv(seed=seed,max_steps=cap,gamma=.95, rewards=RewardConfig(game_over_penalty=0., cycle_penalty=0., idle_penalty=0.))
     rng=random.Random(seed+20000000)
     plan=deque(); transitions=[]
     for _ in range(cap):

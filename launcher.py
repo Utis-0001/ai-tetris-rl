@@ -29,6 +29,13 @@ def run(args):
     subprocess.run([str(PY), *args], cwd=ROOT, check=True)
 
 
+def install_dqn() -> None:
+    """Install only after consent; keep the Windows CPU pin isolated from PyPI."""
+    run(['-m', 'pip', 'install', '-r', str(ROOT / 'requirements-dqn.txt')])
+    if sys.platform == 'win32':
+        run(['-m', 'pip', 'install', '-r', str(ROOT / 'requirements-dqn-windows.txt')])
+
+
 def distribution(name: str) -> bool:
     """Return installed distribution status; do not treat broken metadata as missing."""
     probe = subprocess.run(
@@ -116,9 +123,11 @@ def main(argv=None) -> int:
     ask_dqn = options.install_dqn or (fresh_setup and not has_dqn)
     if ask_dqn and not has_dqn:
         print('DQN supports PyTorch and NumPy; the download may be large.')
+        if sys.platform == 'win32':
+            print('Windows default: PyTorch 2.10.0+cpu from the official CPU index.')
         print('A CUDA-enabled build needs separate configuration from PyTorch.')
         if consent('Also install optional DQN dependencies in this project .venv?'):
-            run(['-m', 'pip', 'install', '-r', str(ROOT / 'requirements-dqn.txt')])
+            install_dqn()
             has_dqn = True
         elif options.install_dqn:
             print('DQN installation cancelled; nothing was installed for DQN.')

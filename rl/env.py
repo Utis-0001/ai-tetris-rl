@@ -18,18 +18,18 @@ from typing import Any
 from game import Game
 from piece_randomizer import DEFAULT_RANDOMIZER, SUPPORTED_RANDOMIZERS
 
-REWARD_VERSION = "potential-line-clear-efficiency-v5"
+REWARD_VERSION = "potential-line-clear-efficiency-terminal-v6"
 
 ACTIONS = ("noop", "left", "right", "cw", "ccw", "down", "drop", "hold")
 
 
 @dataclass(frozen=True)
 class RewardConfig:
-    """R3: R2 potential shaping plus explicit bounded local efficiency costs."""
+    """R4: R3 plus a true-terminal top-out cost."""
 
     step_penalty: float = -0.002
     invalid_action_penalty: float = -0.05
-    game_over_penalty: float = 0.0
+    game_over_penalty: float = -6.0
     cycle_penalty: float = -0.02
     idle_penalty: float = -0.004
     line_clear_rewards: tuple[float, float, float, float, float] = (
@@ -104,7 +104,7 @@ def reward_for_saved_run(summary: dict[str, Any]) -> RewardConfig:
     version = runtime.get('reward_version')
     if version == REWARD_VERSION:
         return RewardConfig()
-    raise ValueError(f'Incompatible reward version: {version!r}; R3 required')
+    raise ValueError(f'Incompatible reward version: {version!r}; R4 required')
 
 
 class TetrisEnv:
@@ -153,6 +153,7 @@ class TetrisEnv:
         self.steps = 0
         self.discounted_task_reward = self.discounted_reward = self.shaping_total = 0.0
         self.efficiency_total = self.discounted_efficiency = 0.0
+        self.terminal_total = self.discounted_terminal = 0.0
         self.cycle_count = self.idle_count = 0
         self._finished = self.game.game_over
 
@@ -166,6 +167,7 @@ class TetrisEnv:
         self.steps = 0
         self.discounted_task_reward = self.discounted_reward = self.shaping_total = 0.0
         self.efficiency_total = self.discounted_efficiency = 0.0
+        self.terminal_total = self.discounted_terminal = 0.0
         self.cycle_count = self.idle_count = 0
         self._finished = self.game.game_over
         return self.game.observation(), {"seed": self.seed, "actions": self.actions}
@@ -228,13 +230,15 @@ class TetrisEnv:
         self.cycle_count += cycle
         self.idle_count += idle
         self.efficiency_total += efficiency
-        if terminated:
-            reward += self.rewards.game_over_penalty
+        terminal = self.rewards.game_over_penalty if terminated else 0.0
+        reward += terminal
+        self.terminal_total += terminal
 
         discount = self.gamma ** (self.steps - 1)
         self.discounted_task_reward += discount * (reward - shaping)
         self.discounted_reward += discount * reward
         self.discounted_efficiency += discount * efficiency
+        self.discounted_terminal += discount * terminal
         self.shaping_total += shaping
 
         info = {
@@ -249,7 +253,7 @@ class TetrisEnv:
             "bumpiness_delta": bump_delta,
             "potential_before": phi_before, "potential_after": phi_after,
             "reward_shaping": shaping, "reward_gamma": self.gamma,
-            "reward_efficiency": efficiency, "cycle_revisit": cycle, "idle_no_progress": idle,
+            "reward_terminal": terminal, "reward_efficiency": efficiency, "cycle_revisit": cycle, "idle_no_progress": idle,
             "score_delta": self.game.score - before_score,
             "episode_steps": self.steps,
         }

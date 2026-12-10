@@ -135,4 +135,4 @@ class RewardTests(unittest.TestCase):
             if algorithm=='dqn':
                 from rl.dqn import DQNAgent
                 p=root/'raw_old.pt'; ai.agent.torch.save(ai.agent.online.state_dict(),p)
-                with self.assertRaisesRegex(ValueError,'R3 required'): DQNAgent.load(p,hidden_size=64)
+                with self.assertRaisesRegex(ValueError,'R4 required'): DQNAgent.load(p,hidden_size=64)

@@ -104,7 +104,7 @@ def read_verified_archive(source: str | Path) -> tuple[dict[str, bytes], dict]:
         raise ValueError('Unsupported algorithm or state encoder')
     from .env import REWARD_VERSION
     if summary.get('runtime', {}).get('reward_version') != REWARD_VERSION:
-        raise ValueError('Incompatible reward version: R3 required')
+        raise ValueError('Incompatible reward version: R4 required')
     training = summary.get('training_config')
     gamma = summary.get('runtime', {}).get('reward_gamma')
     if (not isinstance(training, dict) or type(gamma) not in (int,float)

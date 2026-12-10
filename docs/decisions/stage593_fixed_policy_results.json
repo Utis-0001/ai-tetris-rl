@@ -1,0 +1,112 @@
+[
+  {
+    "policy": "drop",
+    "gamma": 0.995,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 11,
+    "terminated_count": 5,
+    "mean_discounted_r3": -3.821456,
+    "mean_discounted_terminal": -5.706689,
+    "mean_discounted_r4": -9.528146
+  },
+  {
+    "policy": "drop",
+    "gamma": 0.999,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 11,
+    "terminated_count": 5,
+    "mean_discounted_r3": -3.82189,
+    "mean_discounted_terminal": -5.94027,
+    "mean_discounted_r4": -9.76216
+  },
+  {
+    "policy": "rotate",
+    "gamma": 0.995,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 500,
+    "terminated_count": 0,
+    "mean_discounted_r3": -5.797217,
+    "mean_discounted_terminal": 0,
+    "mean_discounted_r4": -5.797217
+  },
+  {
+    "policy": "rotate",
+    "gamma": 0.999,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 500,
+    "terminated_count": 0,
+    "mean_discounted_r3": -7.10561,
+    "mean_discounted_terminal": 0,
+    "mean_discounted_r4": -7.10561
+  },
+  {
+    "policy": "wait",
+    "gamma": 0.995,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 500,
+    "terminated_count": 0,
+    "mean_discounted_r3": -4.600103,
+    "mean_discounted_terminal": 0,
+    "mean_discounted_r4": -4.600103
+  },
+  {
+    "policy": "wait",
+    "gamma": 0.999,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 500,
+    "terminated_count": 0,
+    "mean_discounted_r3": -4.427677,
+    "mean_discounted_terminal": 0,
+    "mean_discounted_r4": -4.427677
+  },
+  {
+    "policy": "random",
+    "gamma": 0.995,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 85.4,
+    "terminated_count": 5,
+    "mean_discounted_r3": -4.140875,
+    "mean_discounted_terminal": -3.943043,
+    "mean_discounted_r4": -8.083918
+  },
+  {
+    "policy": "random",
+    "gamma": 0.999,
+    "episodes": 5,
+    "mean_lines": 0,
+    "mean_steps": 85.4,
+    "terminated_count": 5,
+    "mean_discounted_r3": -4.201973,
+    "mean_discounted_terminal": -5.514848,
+    "mean_discounted_r4": -9.716821
+  },
+  {
+    "policy": "heuristic",
+    "gamma": 0.995,
+    "episodes": 5,
+    "mean_lines": 47.8,
+    "mean_steps": 500,
+    "terminated_count": 0,
+    "mean_discounted_r3": 169.148943,
+    "mean_discounted_terminal": 0,
+    "mean_discounted_r4": 169.148943
+  },
+  {
+    "policy": "heuristic",
+    "gamma": 0.999,
+    "episodes": 5,
+    "mean_lines": 47.8,
+    "mean_steps": 500,
+    "terminated_count": 0,
+    "mean_discounted_r3": 397.083999,
+    "mean_discounted_terminal": 0,
+    "mean_discounted_r4": 397.083999
+  }
+]

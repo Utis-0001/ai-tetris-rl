@@ -30,7 +30,7 @@ from .state_encoder import ENCODER_VERSION, encode_state
 DIAG_FIELDS = (
     'policy', 'episode', 'environment_seed', 'score', 'lines', 'pieces',
     'steps', 'steps_per_piece', 'total_reward', 'reward_step', 'reward_invalid',
-    'reward_lines', 'reward_shaping', 'reward_efficiency', 'discounted_efficiency', 'cycle_revisits', 'idle_no_progress_steps', 'discounted_reward', 'discounted_task_reward', 'discounted_shaping', 'reward_terminal',
+    'reward_lines', 'reward_shaping', 'reward_efficiency', 'discounted_efficiency', 'cycle_revisits', 'idle_no_progress_steps', 'discounted_reward', 'discounted_task_reward', 'discounted_shaping', 'reward_terminal', 'discounted_terminal',
     'invalid_actions', 'invalid_rate',
     'line_clear_events', 'line_clear_total', 'mean_holes', 'max_holes', 'final_holes',
     'mean_aggregate_height', 'max_aggregate_height', 'final_aggregate_height',
