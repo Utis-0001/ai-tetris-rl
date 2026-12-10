@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .env import RewardConfig, TetrisEnv
-from .limits import MAX_TRAIN_EPISODES
+from .limits import MAX_TRAIN_EPISODES, default_epsilon_decay_episodes
 from .q_learning import QLearningAgent
 from .random_agent import RandomAgent
 from .state_encoder import ENCODER_VERSION, encode_state
@@ -53,11 +53,13 @@ class TrainingOptions:
     gamma: float = 0.95
     epsilon_start: float = 1.0
     epsilon_end: float = 0.05
-    epsilon_decay_episodes: int = 150
+    epsilon_decay_episodes: int | None = None
     max_steps: int = 3000
     frame_dt: float = 0.1
 
     def __post_init__(self) -> None:
+        if self.epsilon_decay_episodes is None:
+            object.__setattr__(self, 'epsilon_decay_episodes', default_epsilon_decay_episodes(self.episodes))
         for key in ("episodes", "eval_episodes", "epsilon_decay_episodes", "max_steps"):
             value = getattr(self, key)
             limit = MAX_TRAIN_EPISODES if key == "episodes" else 1_000_000
@@ -285,7 +287,8 @@ def main() -> None:
     parser.add_argument("--gamma", type=float, default=0.95)
     parser.add_argument("--epsilon-start", type=float, default=1.0)
     parser.add_argument("--epsilon-end", type=float, default=0.05)
-    parser.add_argument("--epsilon-decay-episodes", type=int, default=150)
+    parser.add_argument("--epsilon-decay-episodes", type=int, default=None,
+                        help="Linear decay duration; defaults to ceil(70%% of training episodes)")
     parser.add_argument("--max-steps", type=int, default=3000)
     parser.add_argument("--frame-dt", type=float, default=0.1)
     parser.add_argument("--report-every", type=int, default=0)

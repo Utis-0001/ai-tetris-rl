@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .run_q_learning import TrainingOptions, _disjoint_seed_ranges
-from .limits import MAX_TRAIN_EPISODES
+from .limits import MAX_TRAIN_EPISODES, default_epsilon_decay_episodes
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / 'training_outputs'
@@ -38,7 +38,7 @@ class LabSettings:
     gamma: float = 0.95
     epsilon_start: float = 1.0
     epsilon_end: float = 0.05
-    epsilon_decay_episodes: int = 150
+    epsilon_decay_episodes: int | None = None
     seed: int = 42
     eval_seed: int = 400_000
     visualize: bool = True
@@ -80,6 +80,8 @@ class LabSettings:
             raise ValueError('Visualize must be true or false')
         if type(self.speed) not in (int, float) or not math.isfinite(self.speed) or not 0.5 <= self.speed <= 64:
             raise ValueError('Speed must be from 0.5x to 64x')
+        if self.epsilon_decay_episodes is None:
+            object.__setattr__(self, 'epsilon_decay_episodes', default_epsilon_decay_episodes(self.episodes))
         options = self.training_options() if self.algorithm == 'q_learning' else self.dqn_options()
         if not _disjoint_seed_ranges(options.seed, options.episodes,
                                      options.eval_seed, options.eval_episodes):
@@ -121,6 +123,9 @@ class LabSettings:
         params = {}
         for name in ints:
             raw = str(values[name]).strip()
+            if name == 'epsilon_decay_episodes' and not raw:
+                params[name] = None
+                continue
             if not raw or not raw.lstrip('-').isdigit():
                 raise ValueError(f'{name} must be an integer')
             params[name] = int(raw)

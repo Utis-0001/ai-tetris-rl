@@ -23,3 +23,7 @@ Only R4, Q v4/13 fields and DQN v3/453 inputs are supported. Historical results 
 Stage 5.9.1 raises training episodes and Q-table states to 1,000,000, and aligns model, archive, continuation and analytics size guards. For a million-episode run use non-overlapping evaluation seeds (e.g. 2,000,000), disable training preview for speed, and check available memory and disk space. R1/R2/R3 archives are preserved but no longer executable with R4; no checkpoint/resume feature was added.
 
 For the R4 comparison, use fresh Q10 (same settings as Q9: 30,000 episodes, decay 21,000, gamma .999) and D10 (same as D8: 10,000 episodes, decay 7,000, gamma .995, buffer 10,000), with 1,000 held-out evaluation episodes each. The only RL mechanism change is the -6 true-top-out cost. The Windows CPU dependency pin also changes the runtime versus D8 (2.15.0); record actual versions and repeat R3 with the same runtime for a controlled comparison. Do not interpret the fixed-policy audit as a trained result.
+
+### Exploration schedule default
+
+For new Q-Learning and DQN runs, leave Epsilon decay blank (displayed as `Auto: N`) to use 70% of the training episodes, rounded up to a whole episode. Enter a positive integer to override it; clearing that field restores automatic mode. Exported settings store the resolved integer, so old runs and explicit decay values remain reproducible. For continuation, the existing equal start/end epsilon is unchanged. The Q-Learning CLI also uses this default unless `--epsilon-decay-episodes` is supplied.
