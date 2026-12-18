@@ -18,7 +18,7 @@ from rl.run_q_learning import TrainingOptions
 
 class CapacityTests(unittest.TestCase):
     def test_consistent_limits_and_seed_validation(self):
-        self.assertEqual(MAX_TRAIN_EPISODES, 1_000_000)
+        self.assertEqual(MAX_TRAIN_EPISODES, 10_000_000)
         self.assertEqual(MAX_Q_STATES, 1_000_000)
         self.assertEqual(q_learning.MAX_STATES, MAX_Q_STATES)
         self.assertEqual(q_learning.MAX_MODEL_BYTES, MAX_Q_MODEL_BYTES)
@@ -28,18 +28,18 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(lab_archives.MAX_ARCHIVE_BYTES, MAX_ARCHIVE_BYTES)
         self.assertGreaterEqual(MAX_TOTAL_UNPACKED, MAX_Q_MODEL_BYTES + MAX_TRAIN_CSV_BYTES)
         for algorithm in ('q_learning', 'dqn'):
-            settings = LabSettings(algorithm=algorithm, episodes=MAX_TRAIN_EPISODES, eval_seed=2_000_000)
+            settings = LabSettings(algorithm=algorithm, episodes=MAX_TRAIN_EPISODES, eval_seed=20_000_000)
             options = settings.training_options() if algorithm == 'q_learning' else settings.dqn_options()
             self.assertEqual(options.episodes, MAX_TRAIN_EPISODES)
             with self.assertRaises(ValueError):
                 LabSettings(algorithm=algorithm, episodes=MAX_TRAIN_EPISODES, eval_seed=400_000)
             for bad in (MAX_TRAIN_EPISODES + 1, True, 0):
                 with self.assertRaises(ValueError):
-                    LabSettings(algorithm=algorithm, episodes=bad, eval_seed=2_000_000)
+                    LabSettings(algorithm=algorithm, episodes=bad, eval_seed=20_000_000)
         for cls in (TrainingOptions, DQNOptions):
-            self.assertEqual(cls(episodes=MAX_TRAIN_EPISODES, eval_seed=2_000_000).episodes, MAX_TRAIN_EPISODES)
+            self.assertEqual(cls(episodes=MAX_TRAIN_EPISODES, eval_seed=20_000_000).episodes, MAX_TRAIN_EPISODES)
             with self.assertRaises(ValueError):
-                cls(episodes=MAX_TRAIN_EPISODES+1, eval_seed=2_000_000)
+                cls(episodes=MAX_TRAIN_EPISODES+1, eval_seed=20_000_000)
 
     def test_large_q_roundtrip_exceeds_previous_state_limit(self):
         agent = q_learning.QLearningAgent()

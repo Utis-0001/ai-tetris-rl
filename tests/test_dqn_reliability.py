@@ -43,7 +43,7 @@ class DQNReliabilityTests(unittest.TestCase):
     def test_no_resume_and_complete_model_export(self):
         from rl.dqn_lab import run_dqn
         settings=LabSettings(algorithm='dqn',model_name='No Resume',episodes=2,
-                             eval_episodes=1,visualize=False,dqn_device='cpu',
+                             eval_episodes=1,max_steps=3000,visualize=False,dqn_device='cpu',
                              dqn_hidden_size=64,dqn_batch_size=4,dqn_warmup=4,
                              dqn_buffer_size=128,dqn_train_frequency=2)
         with tempfile.TemporaryDirectory() as tmp:

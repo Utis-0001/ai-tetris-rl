@@ -109,7 +109,7 @@ class DQNTrainingTests(unittest.TestCase):
             export=Path(temp)/'exports'
             root.mkdir()
             settings=LabSettings(algorithm='dqn',model_name='teammate-D01',episodes=2,
-                                 eval_episodes=2,visualize=False,dqn_device='cpu',
+                                 eval_episodes=2,max_steps=3000,visualize=False,dqn_device='cpu',
                                  dqn_hidden_size=64,dqn_batch_size=4,dqn_warmup=4,
                                  dqn_train_frequency=2,dqn_buffer_size=128)
             events=[]

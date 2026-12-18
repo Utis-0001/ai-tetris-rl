@@ -2,7 +2,8 @@
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from .limits import MAX_TRAIN_EPISODES, default_epsilon_decay_episodes
+from .limits import (MAX_TRAIN_EPISODES, MAX_LAB_EPISODE_STEPS,
+                     default_epsilon_decay_episodes)
 
 DQN_ENCODER = 'tetris-dqn-board-v3'
 SUPPORTED_DQN_ENCODERS = (DQN_ENCODER,)
@@ -33,10 +34,10 @@ class DQNOptions:
             object.__setattr__(self, 'epsilon_decay_episodes', default_epsilon_decay_episodes(self.episodes))
         for k, lo, hi in (
             ('episodes',1,MAX_TRAIN_EPISODES), ('eval_episodes',1,1000),
-            ('epsilon_decay_episodes',1,1000000), ('dqn_batch_size',4,512),
+            ('epsilon_decay_episodes',1,MAX_TRAIN_EPISODES), ('dqn_batch_size',4,512),
             ('dqn_buffer_size',128,100000), ('dqn_warmup',4,100000),
             ('dqn_target_update',1,100000), ('dqn_train_frequency',1,1000),
-            ('max_steps',1,100000),
+            ('max_steps',1,MAX_LAB_EPISODE_STEPS),
         ):
             v=getattr(self,k)
             if type(v) is not int or not lo<=v<=hi:

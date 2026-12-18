@@ -22,7 +22,7 @@ def training_provenance(*, algorithm: str, encoder: str, gamma: float = 0.95) ->
     """Record what was used, without requiring Git or exposing machine paths."""
     result = {
         'schema': EXPERIMENT_SCHEMA,
-        'project_version': 'v0.4.0-stage5.9.3',
+        'project_version': 'v0.4.0-stage5.9.5',
         'algorithm': algorithm,
         'encoder': encoder,
         'python_version': platform.python_version(),

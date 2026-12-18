@@ -60,7 +60,7 @@ class Stage58Tests(unittest.TestCase):
             root = Path(temp)
             with patch.object(worker, 'OUTPUT_ROOT', root):
                 folder = worker.run(LabSettings(model_name='Smoke Q', episodes=1,
-                                                eval_episodes=1, visualize=False), 'lab_stage58_test')
+                                                eval_episodes=1, max_steps=3000, visualize=False), 'lab_stage58_test')
             archive = folder / 'lab_stage58_test.zip'
             _, summary = read_verified_archive(archive)
             self.assertEqual(summary['variants'], ['Q'])
@@ -134,7 +134,7 @@ class Stage58Tests(unittest.TestCase):
             root = Path(temp)
             with patch.object(worker, 'OUTPUT_ROOT', root):
                 folder = worker.run(LabSettings(algorithm='dqn', model_name='Smoke DQN',
-                                                episodes=1, eval_episodes=1, visualize=False,
+                                                episodes=1, eval_episodes=1, max_steps=3000, visualize=False,
                                                 dqn_device='cpu', dqn_hidden_size=64,
                                                 dqn_batch_size=4, dqn_buffer_size=128,
                                                 dqn_warmup=4, dqn_target_update=8),

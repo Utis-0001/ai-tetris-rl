@@ -81,9 +81,9 @@ class RewardTests(unittest.TestCase):
 
     def test_training_budget_preserved(self):
         for algorithm in ("q_learning", "dqn"):
-            LabSettings(algorithm=algorithm, model_name="Budget", episodes=MAX_TRAIN_EPISODES, eval_seed=2_000_000)
+            LabSettings(algorithm=algorithm, model_name="Budget", episodes=MAX_TRAIN_EPISODES, eval_seed=20_000_000)
             with self.assertRaises(ValueError):
-                LabSettings(algorithm=algorithm, model_name="Budget", episodes=MAX_TRAIN_EPISODES + 1, eval_seed=2_000_000)
+                LabSettings(algorithm=algorithm, model_name="Budget", episodes=MAX_TRAIN_EPISODES + 1, eval_seed=20_000_000)
 
     def test_q_export_discount_consistency_and_inference(self):
         self._smoke('q_learning')
@@ -98,7 +98,7 @@ class RewardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
             settings=LabSettings(algorithm=algorithm,model_name='Smoke R2',episodes=2,eval_episodes=2,
-                visualize=False,gamma=.995,dqn_device='cpu',dqn_hidden_size=64,dqn_batch_size=4,
+                max_steps=3000,visualize=False,gamma=.995,dqn_device='cpu',dqn_hidden_size=64,dqn_batch_size=4,
                 dqn_buffer_size=128,dqn_warmup=4,dqn_target_update=8)
             run='lab_stage59_test'
             with patch.object(worker,'OUTPUT_ROOT',root): folder=worker.run(settings,run)

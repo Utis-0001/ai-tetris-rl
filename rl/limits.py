@@ -1,6 +1,9 @@
 """Shared finite limits for long Training Lab runs and their exchange files."""
 MIB = 1024 * 1024
-MAX_TRAIN_EPISODES = 1_000_000
+MAX_TRAIN_EPISODES = 10_000_000
+MAX_LAB_EPISODE_STEPS = 100_000
+# A new Lab run uses the raised cap unless the user selects a smaller one.
+DEFAULT_LAB_EPISODE_STEPS = MAX_LAB_EPISODE_STEPS
 MAX_Q_STATES = 1_000_000
 MAX_Q_MODEL_BYTES = 256 * MIB
 MAX_TRAIN_CSV_BYTES = 256 * MIB

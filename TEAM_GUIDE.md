@@ -1,4 +1,4 @@
-# Team guide — Stage 5.9.3
+# Team guide — Stage 5.9.5
 
 ## Run and verify
 
@@ -27,3 +27,7 @@ For the R4 comparison, use fresh Q10 (same settings as Q9: 30,000 episodes, deca
 ### Exploration schedule default
 
 For new Q-Learning and DQN runs, leave Epsilon decay blank (displayed as `Auto: N`) to use 70% of the training episodes, rounded up to a whole episode. Enter a positive integer to override it; clearing that field restores automatic mode. Exported settings store the resolved integer, so old runs and explicit decay values remain reproducible. For continuation, the existing equal start/end epsilon is unchanged. The Q-Learning CLI also uses this default unless `--epsilon-decay-episodes` is supplied.
+
+## Stage 5.9.5: extended experimental budgets
+
+Training Lab now permits 10,000,000 training episodes per run, and an editable 1–100,000 steps per episode (default 100,000) for training and final evaluation. Keep the same chosen cap across the four follow-up models; compare original 3,000-step results separately. Current R4 weights and other hyperparameters are unchanged. Training and evaluation seed ranges must be disjoint; 20,000,000 is one valid evaluation seed for a 10,000,000-episode run starting at 42. Q-table, replay, model, CSV and archive byte guards remain unchanged; the input ceiling is not a guarantee that extreme runs fit memory or the exchange format.

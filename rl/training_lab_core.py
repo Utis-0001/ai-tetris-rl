@@ -18,7 +18,8 @@ from datetime import datetime
 from pathlib import Path
 
 from .run_q_learning import TrainingOptions, _disjoint_seed_ranges
-from .limits import MAX_TRAIN_EPISODES, default_epsilon_decay_episodes
+from .limits import (MAX_TRAIN_EPISODES, MAX_LAB_EPISODE_STEPS,
+                     DEFAULT_LAB_EPISODE_STEPS, default_epsilon_decay_episodes)
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = ROOT / 'training_outputs'
@@ -54,6 +55,7 @@ class LabSettings:
     dqn_device: str = 'auto'
     parent_run_id: str | None = None
     parent_variant: str | None = None
+    max_steps: int = DEFAULT_LAB_EPISODE_STEPS
 
     def __post_init__(self):
         if self.algorithm not in ALGORITHM_OPTIONS:
@@ -72,6 +74,8 @@ class LabSettings:
             raise ValueError('Only the current Q-Learning policy is supported')
         if type(self.episodes) is not int or not 1 <= self.episodes <= MAX_TRAIN_EPISODES:
             raise ValueError(f'Training episodes must be 1..{MAX_TRAIN_EPISODES} per policy')
+        if type(self.max_steps) is not int or not 1 <= self.max_steps <= MAX_LAB_EPISODE_STEPS:
+            raise ValueError(f'Steps per episode must be 1..{MAX_LAB_EPISODE_STEPS}')
         if type(self.eval_episodes) is not int or not 1 <= self.eval_episodes <= 1000:
             raise ValueError('Evaluation episodes must be 1..1000 per policy')
         if type(self.watch_every) is not int or not 1 <= self.watch_every <= 10_000:
@@ -94,7 +98,7 @@ class LabSettings:
             gamma=self.gamma, epsilon_start=self.epsilon_start,
             epsilon_end=self.epsilon_end,
             epsilon_decay_episodes=self.epsilon_decay_episodes,
-            max_steps=3000, frame_dt=0.1)
+            max_steps=self.max_steps, frame_dt=0.1)
 
     def dqn_options(self):
         from .dqn_config import DQNOptions
@@ -109,14 +113,14 @@ class LabSettings:
             dqn_target_update=self.dqn_target_update,
             dqn_train_frequency=self.dqn_train_frequency,
             dqn_hidden_size=self.dqn_hidden_size,dqn_device=self.dqn_device,
-            max_steps=3000,frame_dt=0.1)
+            max_steps=self.max_steps,frame_dt=0.1)
 
     @classmethod
     def from_gui(cls, values: dict, *, policy: str, visualize: bool,
                  algorithm: str = 'q_learning', model_name: str = 'Q-Learning experiment',
                  parent_run_id: str | None = None, parent_variant: str | None = None):
         ints = ('episodes', 'eval_episodes', 'epsilon_decay_episodes',
-                'seed', 'eval_seed', 'watch_every') + (('dqn_batch_size','dqn_buffer_size',
+                'seed', 'eval_seed', 'watch_every', 'max_steps') + (('dqn_batch_size','dqn_buffer_size',
                 'dqn_warmup','dqn_target_update','dqn_train_frequency','dqn_hidden_size')
                 if algorithm == 'dqn' else ())
         floats = ('gamma', 'epsilon_start', 'epsilon_end', 'speed') + (('dqn_lr',) if algorithm == 'dqn' else ('alpha',))

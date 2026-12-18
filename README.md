@@ -1,6 +1,6 @@
-# AI Tetris — Stage 5.9.3
+# AI Tetris — Stage 5.9.5
 
-Stage 5.9.3 is the current playable game and Training Lab. Launch with `python launcher.py` (Windows: use the project virtual environment or run the launcher setup flow). Game dependencies are in `requirements.txt`; DQN also needs `requirements-dqn.txt` and, on Windows, `requirements-dqn-windows.txt`.
+Stage 5.9.5 is the current playable game and Training Lab. Launch with `python launcher.py` (Windows: use the project virtual environment or run the launcher setup flow). Game dependencies are in `requirements.txt`; DQN also needs `requirements-dqn.txt` and, on Windows, `requirements-dqn-windows.txt`.
 
 ## Optional DQN setup (Windows CPU default)
 
@@ -38,7 +38,9 @@ The task rewards line clears (10/30/50/80), charges -0.002 per step and -0.05 fo
 
 ## Stage 5.9.1 long-run capacity
 
-Training episodes in the GUI and backend: 1–1,000,000 per Q or DQN run. Q-table: at most 1,000,000 distinct stored states (no silent eviction); Q JSON limit 256 MiB; per-CSV limit 256 MiB; ZIP compressed and aggregate uncompressed limits 600 MiB each. The 1,000 evaluation-episode and 3,000 steps-per-game GUI limits, DQN replay-buffer limit and eight primitive actions are unchanged in Stage 5.9.3. Historical model files remain on disk but are incompatible with the current reward. Do not treat these caps as a performance guarantee: RAM/disk/time are hardware-dependent. For long experiments set a disjoint evaluation seed (e.g. 2,000,000 for training seed 42 and 1,000,000 episodes). Stopped/failed runs are not resumable; no checkpoint mechanism is added.
+Training episodes in the GUI and backend: 1–10,000,000 per Q or DQN run. Training Lab has an editable **Steps per episode** field (1–100,000, default 100,000) shared by training and final evaluation. A true top-out still ends the episode immediately; reaching the step budget still truncates without the R4 top-out penalty. Blank Epsilon Decay still means ceil(70% of training episodes); explicit values are retained. Current R4 models remain compatible and their historical results keep their original step limits. New continuation configurations for pre-5.9.5 models default to 100,000 steps; later parents with an explicit Lab step budget retain it, editable before training. Standalone Q CLI keeps its historical 3,000-step default; pass --max-steps 100000 for the longer training budget.
+
+Q-table: at most 1,000,000 distinct stored states (no silent eviction); Q JSON limit 256 MiB; per-CSV limit 256 MiB; ZIP compressed and aggregate uncompressed limits 600 MiB each. The 1,000 Lab evaluation-episode cap, DQN replay-buffer settings, model/archive/CSV byte limits, and eight primitive actions are unchanged. A 10,000,000-episode setting is an input ceiling, not a hardware or export guarantee: large runs may exceed RAM, disk or the unchanged archive/CSV import and analytics guards. Use disjoint evaluation seeds (e.g. 20,000,000 for training seed 42 and 10,000,000 episodes). Stopped/failed runs are not resumable; no checkpoint mechanism is added.
 
 ### Exploration schedule default
 

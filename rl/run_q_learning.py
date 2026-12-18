@@ -62,7 +62,7 @@ class TrainingOptions:
             object.__setattr__(self, 'epsilon_decay_episodes', default_epsilon_decay_episodes(self.episodes))
         for key in ("episodes", "eval_episodes", "epsilon_decay_episodes", "max_steps"):
             value = getattr(self, key)
-            limit = MAX_TRAIN_EPISODES if key == "episodes" else 1_000_000
+            limit = MAX_TRAIN_EPISODES if key in ("episodes", "epsilon_decay_episodes") else 1_000_000
             if type(value) is not int or not 1 <= value <= limit:
                 raise ValueError(f"{key} must be an integer from 1 to {limit:,}")
         for key in ("seed", "eval_seed"):

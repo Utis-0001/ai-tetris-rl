@@ -11,10 +11,10 @@ class EpsilonDefaultTests(unittest.TestCase):
     def test_budget_proportional_defaults(self):
         for n, expected in ((1, 1), (3, 3), (100, 70), (200, 140), (1000, 700),
                             (5000, 3500), (10000, 7000), (25000, 17500),
-                            (50000, 35000), (1000000, 700000)):
+                            (50000, 35000), (1000000, 700000), (10000000, 7000000)):
             for cls in (TrainingOptions, DQNOptions, LabSettings):
                 with self.subTest(n=n, cls=cls):
-                    cfg = cls(episodes=n, eval_seed=2000000)
+                    cfg = cls(episodes=n, eval_seed=20000000)
                     self.assertEqual(cfg.epsilon_decay_episodes, expected)
                     self.assertEqual(asdict(cfg)['epsilon_decay_episodes'], expected)
                     if cls is not LabSettings:
@@ -42,6 +42,6 @@ class EpsilonDefaultTests(unittest.TestCase):
         self.assertEqual(TrainingOptions(**asdict(q)).epsilon_decay_episodes, 150)
         self.assertEqual(dqn_options_from_saved(asdict(d)).epsilon_decay_episodes, 150)
         self.assertEqual(LabSettings(episodes=10000, epsilon_decay_episodes=150).epsilon_decay_episodes, 150)
-        for bad in (0, -1, True, 1.5, 1000001):
+        for bad in (0, -1, True, 1.5, 10000001):
             with self.assertRaises(ValueError):
                 default_epsilon_decay_episodes(bad)

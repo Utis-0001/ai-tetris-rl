@@ -16,28 +16,27 @@ from rl.lab_archives import IMPORT_INBOX
 ACCENT = (96, 165, 250)
 GOLD = (245, 204, 68)
 FIELDS = (
-    (('episodes', 'Training episodes (max 1M)'), ('eval_episodes', 'Test episodes')),
+    (('episodes', 'Training episodes (max 10M)'), ('eval_episodes', 'Test episodes')),
     (('alpha', 'Alpha (learning rate)'), ('gamma', 'Gamma (discount)')),
     (('epsilon_start', 'Epsilon start'), ('epsilon_end', 'Epsilon end')),
     (('epsilon_decay_episodes', 'Epsilon decay (blank = auto 70%)'), ('seed', 'Training seed')),
     (('eval_seed', 'Evaluation seed'), ('watch_every', 'Show every N episodes')),
-    (('speed', 'Playback speed (0.5-64x)'),),
+    (('speed', 'Playback speed (0.5-64x)'), ('max_steps', 'Steps per episode (max 100k)')),
 )
 
 
 DQN_FIELDS = (
-    (('episodes','Training episodes (max 1M)'),('eval_episodes','Test episodes')),
+    (('episodes','Training episodes (max 10M)'),('eval_episodes','Test episodes')),
     (('dqn_lr','Network learning rate'),('gamma','Discount factor')),
     (('epsilon_start','Epsilon start'),('epsilon_end','Epsilon end')),
     (('epsilon_decay_episodes','Epsilon decay (blank = auto 70%)'),('seed','Training seed')),
-    (('eval_seed','Evaluation seed'),('dqn_batch_size','Replay batch size')),
+    (('eval_seed','Evaluation seed'),('max_steps','Steps per episode (max 100k)')),
     (('watch_every','Show every N episodes'),('speed','Playback speed (0.5-64x)')),
 )
 DQN_ADVANCED_FIELDS = (
     (('dqn_buffer_size','Replay buffer capacity'),('dqn_warmup','Warmup steps')),
     (('dqn_target_update','Target update (gradients)'),('dqn_train_frequency','Learn every N steps')),
-    (('dqn_hidden_size','Hidden units (64/128/256)'),
-    ),
+    (('dqn_hidden_size','Hidden units (64/128/256)'),('dqn_batch_size','Replay batch size')),
 )
 
 
@@ -347,6 +346,8 @@ class TrainingLabViews:
             self._text(f"{result['mean_score']:.2f}", 318, y+5)
             self._text(f"{result['mean_lines']:.3f}", 510, y+5)
             self._text(f"{result['mean_total_reward']:.3f}", 700, y+5)
+        self._text(f"Steps per episode: {config.get('max_steps', '?')}",
+                   95, 384, color=MUTED, small=True)
         lineage = summary.get('continuation') or {}
         if lineage:
             self._text(f"Cumulative: {lineage.get('total_episodes','?'):,} episodes | "
